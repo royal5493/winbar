@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from winbar import __version__
 from winbar.caffeine import ES_CONTINUOUS, CaffeineManager
 from winbar.clipboard import ClipboardManager
+from winbar.plugins import PluginManager
 from winbar.power import PowerManager
 from winbar.server import create_app
 
@@ -17,10 +18,16 @@ def _make_client(tmp_path: Path) -> tuple[TestClient, ClipboardManager, Caffeine
     pwr = PowerManager(state_file=tmp_path / "power.json")
     clip = ClipboardManager(db_path=tmp_path / "clipboard.db")
     caff = CaffeineManager()
+    plugins = PluginManager(
+        plugins_dir=tmp_path / "plugins",
+        config_file=tmp_path / "plugins.json",
+        notes_file=tmp_path / "notes.json",
+    )
     app = create_app(
         power_manager=pwr,
         clipboard_manager=clip,
         caffeine_manager=caff,
+        plugin_manager=plugins,
     )
     return TestClient(app), clip, caff, pwr
 
@@ -33,6 +40,8 @@ def test_root_serves_liquid_glass_html(tmp_path: Path) -> None:
     assert "/static/styles.css" in res.text
     assert "Clipboard History" in res.text
     assert "Quick Tools" in res.text
+    assert "Plugins &amp; Widgets" in res.text
+    assert "btn-voice-mic" in res.text
 
 
 def test_static_assets_served(tmp_path: Path) -> None:
@@ -46,6 +55,8 @@ def test_static_assets_served(tmp_path: Path) -> None:
     assert "/api/clipboard" in js.text
     assert "/api/caffeine" in js.text
     assert "/api/ocr/capture" in js.text
+    assert "/api/plugins" in js.text
+    assert "/api/voice/command" in js.text
 
 
 def test_api_health_metrics_status_and_ports(tmp_path: Path) -> None:
@@ -66,7 +77,7 @@ def test_api_health_metrics_status_and_ports(tmp_path: Path) -> None:
     s_data = status.json()
     assert all(
         k in s_data
-        for k in ("version", "metrics", "wsl", "power", "ports", "caffeine", "clipboard")
+        for k in ("version", "metrics", "wsl", "power", "ports", "caffeine", "clipboard", "plugins")
     )
 
     ports = client.get("/api/ports")
@@ -181,3 +192,60 @@ def test_api_auto_unplug_endpoint(tmp_path: Path) -> None:
         res_off = client.post("/api/power/auto-unplug", json={"enabled": False})
         assert res_off.status_code == 200
         assert res_off.json()["enabled"] is False
+
+
+def test_api_plugins_endpoints(tmp_path: Path) -> None:
+    client, *_ = _make_client(tmp_path)
+
+    res_list = client.get("/api/plugins")
+    assert res_list.status_code == 200
+    body = res_list.json()
+    assert body["count"] >= 3
+    ids = {p["id"] for p in body["plugins"]}
+    assert {"pomodoro", "ollama", "notes"}.issubset(ids)
+
+    # Dispatch Pomodoro start action
+    res_act = client.post("/api/plugins/pomodoro/action", json={"action": "start", "payload": {}})
+    assert res_act.status_code == 200
+    assert res_act.json()["state"]["running"] is True
+
+    # Dispatch Quick Notes add action
+    res_note = client.post(
+        "/api/plugins/notes/action",
+        json={"action": "add", "payload": {"text": "Test note via API"}},
+    )
+    assert res_note.status_code == 200
+    assert res_note.json()["state"]["total"] == 1
+
+    # Toggle Pomodoro disabled -> action should fail with 400
+    res_tog = client.post("/api/plugins/pomodoro/toggle", json={"enabled": False})
+    assert res_tog.status_code == 200
+    assert res_tog.json()["plugin"]["enabled"] is False
+
+    res_disabled_act = client.post("/api/plugins/pomodoro/action", json={"action": "pause"})
+    assert res_disabled_act.status_code == 400
+
+    # Unknown plugin returns 404
+    assert client.post("/api/plugins/nonexistent/toggle").status_code == 404
+    assert client.post("/api/plugins/nonexistent/action", json={"action": "ping"}).status_code == 404
+
+
+def test_api_voice_command_endpoint(tmp_path: Path) -> None:
+    client, *_ = _make_client(tmp_path)
+
+    res_status = client.post("/api/voice/command", json={"transcript": "how is my cpu"})
+    assert res_status.status_code == 200
+    data = res_status.json()
+    assert data["ok"] is True
+    assert data["intent"] == "status"
+    assert "CPU" in data["message"]
+
+    res_pomo = client.post("/api/voice/command", json={"transcript": "start pomodoro"})
+    assert res_pomo.status_code == 200
+    assert res_pomo.json()["ok"] is True
+    assert res_pomo.json()["intent"] == "pomodoro"
+
+    res_unk = client.post("/api/voice/command", json={"transcript": "fly to mars"})
+    assert res_unk.status_code == 200
+    assert res_unk.json()["ok"] is False
+    assert res_unk.json()["intent"] == "unknown"

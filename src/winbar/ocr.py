@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 from typing import Any
+
+if os.name == "nt":
+    from ctypes import wintypes
 
 from PIL import ImageGrab
 

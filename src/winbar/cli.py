@@ -14,6 +14,7 @@ from winbar import __version__
 from winbar.caffeine import CaffeineManager
 from winbar.clipboard import ClipboardManager
 from winbar.monitor import SystemMonitor
+from winbar.plugins import PluginManager
 from winbar.ports import scan_listening_ports
 from winbar.power import PowerManager
 from winbar.server import create_app
@@ -31,6 +32,7 @@ def print_status_summary() -> int:
     dev_ports = scan_listening_ports(include_all=False)
     clip_summary = ClipboardManager().get_summary()
     caff_status = CaffeineManager().get_status()
+    plugin_summary = PluginManager().get_summary()
 
     cpu = snap["cpu"]
     mem = snap["memory"]
@@ -66,6 +68,7 @@ def print_status_summary() -> int:
         f"  Power    : {active_plan}  [Mode: {power.get('mode', 'normal').title()} | Auto-Unplug: {'On' if power.get('auto_unplug') else 'Off'}]",
         f"  Caffeine : {caff_status['remaining_display']}",
         f"  Clipboard: {clip_summary['total']} saved ({clip_summary['pinned']} pinned)",
+        f"  Plugins  : {plugin_summary['enabled']}/{plugin_summary['total']} enabled ({plugin_summary['user_count']} custom)",
         f"  DevPorts : {len(dev_ports)} active"
         + (
             " -> " + ", ".join(f":{p['port']} ({p['process_name']})" for p in dev_ports[:6])
@@ -129,6 +132,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     power_manager = PowerManager()
     clipboard_manager = ClipboardManager()
     caffeine_manager = CaffeineManager()
+    plugin_manager = PluginManager()
 
     clipboard_manager.start()
     power_manager.start_auto_unplug_watcher()
@@ -138,6 +142,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         power_manager=power_manager,
         clipboard_manager=clipboard_manager,
         caffeine_manager=caffeine_manager,
+        plugin_manager=plugin_manager,
     )
 
     config = uvicorn.Config(

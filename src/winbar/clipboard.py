@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
 import os
 import sqlite3
 import threading
@@ -15,6 +14,8 @@ CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
 
 if os.name == "nt":
+    from ctypes import wintypes
+
     _user32 = ctypes.windll.user32
     _kernel32 = ctypes.windll.kernel32
 

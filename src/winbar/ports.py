@@ -33,7 +33,7 @@ COMMON_DEV_PORTS: dict[int, str] = {
     27017: "MongoDB",
 }
 
-PROTECTED_PIDS = {0, 4}
+PROTECTED_PIDS = {0, 4} if os.name == "nt" else {0, 1}
 
 
 @dataclass(slots=True)
@@ -56,7 +56,7 @@ def scan_listening_ports(include_all: bool = True) -> list[dict[str, Any]]:
 
     try:
         connections = psutil.net_connections(kind="inet")
-    except (psutil.AccessDenied, PermissionError):
+    except (psutil.AccessDenied, PermissionError, OSError):
         connections = []
 
     proc_name_cache: dict[int, str] = {}

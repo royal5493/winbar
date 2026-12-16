@@ -15,8 +15,10 @@ from winbar.caffeine import CaffeineManager
 from winbar.clipboard import ClipboardManager
 from winbar.monitor import SystemMonitor
 from winbar.ocr import capture_and_ocr
+from winbar.plugins import PluginManager
 from winbar.ports import kill_process_by_pid, scan_listening_ports
 from winbar.power import PowerManager
+from winbar.voice import execute_voice_command
 from winbar.wsl import get_wsl_and_standby_status, reclaim_memory
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -47,11 +49,25 @@ class OcrCaptureRequest(BaseModel):
     mode: str = "full"
 
 
+class PluginToggleRequest(BaseModel):
+    enabled: bool | None = None
+
+
+class PluginActionRequest(BaseModel):
+    action: str
+    payload: dict[str, Any] = {}
+
+
+class VoiceCommandRequest(BaseModel):
+    transcript: str
+
+
 def create_app(
     monitor: SystemMonitor | None = None,
     power_manager: PowerManager | None = None,
     clipboard_manager: ClipboardManager | None = None,
     caffeine_manager: CaffeineManager | None = None,
+    plugin_manager: PluginManager | None = None,
 ) -> FastAPI:
     """Create and configure the WinBar FastAPI application."""
     app = FastAPI(
@@ -65,6 +81,7 @@ def create_app(
     pwr = power_manager or PowerManager()
     clip = clipboard_manager or ClipboardManager()
     caff = caffeine_manager or CaffeineManager()
+    plugins = plugin_manager or PluginManager()
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -95,6 +112,7 @@ def create_app(
             "ports": ports,
             "caffeine": caff.get_status(),
             "clipboard": clip.get_summary(),
+            "plugins": plugins.get_summary(),
         }
 
     # --- WSL2 & Standby RAM ---
@@ -218,5 +236,53 @@ def create_app(
         if not result.get("ok"):
             raise HTTPException(status_code=400, detail=result.get("message", "Failed to enable Caffeine."))
         return result
+
+    # --- Modular Plugins & Widgets ---
+    @app.get("/api/plugins")
+    def api_plugins_list() -> dict[str, Any]:
+        items = plugins.list_plugins(include_state=True)
+        summary = plugins.get_summary()
+        return {
+            "count": len(items),
+            "enabled_count": summary["enabled"],
+            "user_count": summary["user_count"],
+            "plugins_dir": summary["plugins_dir"],
+            "load_errors": summary["load_errors"],
+            "plugins": items,
+        }
+
+    @app.post("/api/plugins/{plugin_id}/toggle")
+    def api_plugin_toggle(
+        plugin_id: str,
+        payload: PluginToggleRequest | None = Body(default=None),
+    ) -> dict[str, Any]:
+        enabled = payload.enabled if payload else None
+        result = plugins.toggle_plugin(plugin_id, enabled=enabled)
+        if not result.get("ok"):
+            raise HTTPException(status_code=404, detail=result.get("message", "Plugin not found."))
+        return result
+
+    @app.post("/api/plugins/{plugin_id}/action")
+    def api_plugin_action(plugin_id: str, payload: PluginActionRequest) -> dict[str, Any]:
+        if plugins.get_plugin(plugin_id) is None:
+            raise HTTPException(status_code=404, detail=f"Plugin '{plugin_id}' not found.")
+        result = plugins.dispatch_action(plugin_id, payload.action, payload.payload)
+        if not result.get("ok"):
+            raise HTTPException(status_code=400, detail=result.get("message", "Plugin action failed."))
+        return result
+
+    # --- Voice-to-Action Command Engine ---
+    @app.post("/api/voice/command")
+    def api_voice_command(payload: VoiceCommandRequest) -> dict[str, Any]:
+        return execute_voice_command(
+            payload.transcript,
+            managers={
+                "monitor": sys_monitor,
+                "power": pwr,
+                "clipboard": clip,
+                "caffeine": caff,
+                "plugins": plugins,
+            },
+        )
 
     return app

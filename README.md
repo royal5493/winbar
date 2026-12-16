@@ -2,17 +2,17 @@
 
 # WinBar
 
-**Ultra-Light Liquid Glass Windows Tray Super-Toolkit (v0.2.0)**
+**Ultra-Light Liquid Glass Windows Tray Super-Toolkit (v0.3.0)**
 
-[![Version 0.2.0](https://img.shields.io/badge/Version-0.2.0-5ce1ff?style=for-the-badge)](#feature-matrix)
+[![Version 0.3.0](https://img.shields.io/badge/Version-0.3.0-5ce1ff?style=for-the-badge)](#feature-matrix)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Platform: Windows 11/10](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](https://www.microsoft.com/windows)
+[![Platform: Windows 11/10 + Cross-Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20%7C%20Cross--Platform-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](https://www.microsoft.com/windows)
 [![UI: Liquid Glass](https://img.shields.io/badge/UI-Liquid%20Glass%20Mica-5ce1ff?style=for-the-badge)](#architecture)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Zero Electron](https://img.shields.io/badge/Electron-0%20MB%20Bloat-34d399?style=for-the-badge)](#feature-matrix)
 [![License: MIT](https://img.shields.io/badge/License-MIT-a78bfa?style=for-the-badge)](LICENSE)
 
-WinBar brings the crisp utility of macOS menu-bar power tools to Windows — combining a **native Windows system tray controller** with a **translucent Apple Liquid Glass / Windows 11 Mica dashboard** served locally on `127.0.0.1`. No Electron, no background telemetry bloat, instant startup.
+WinBar brings the crisp utility of macOS menu-bar power tools to Windows — combining a **native Windows system tray controller**, a **translucent Apple Liquid Glass / Windows 11 Mica dashboard** served locally on `127.0.0.1`, a **modular Python plugin architecture**, and a **Voice-to-Action command bar**. No Electron, no background telemetry bloat, instant startup.
 
 ---
 
@@ -29,7 +29,10 @@ WinBar brings the crisp utility of macOS menu-bar power tools to Windows — com
 | **Instant Screenshot OCR** | 1-click Full Screen or Active Window capture with Windows native WinRT OCR (zero model downloads) & automatic copy to clipboard | `Pillow.ImageGrab` + `Windows.Media.Ocr.OcrEngine` | ✅ Phase 2 |
 | **Caffeine / Keep-Awake Mode** | Prevents sleep & display dimming with timer presets (`15m`, `30m`, `1h`, `∞`), live countdown, and automatic expiry | Win32 `SetThreadExecutionState` | ✅ Phase 2 |
 | **Auto-Unplug Battery Rules** | Background AC watcher that switches to Power Saver when unplugged and restores your previous scheme when plugged back in | `psutil.sensors_battery()` + `powercfg` | ✅ Phase 2 |
-| **Liquid Glass UI v2** | Translucent tabbed HUD (**Overview & Monitor**, **Clipboard History**, **Quick Tools**) with zero-dependency vanilla HTML/CSS/JS | `backdrop-filter: blur(24px)` | ✅ Phase 2 |
+| **Modular Widget & Plugin Architecture** | Built-in **Pomodoro Focus Timer**, **Local Ollama AI Manager**, and **Quick Scratchpad Notes**, plus auto-discovery of custom `~/.winbar/plugins/*.py` widgets ([Plugin Guide](PLUGIN_GUIDE.md)) | `WinBarPlugin` + `PluginManager` | ✅ Phase 3 |
+| **Voice-to-Action Command Engine** | Glowing command bar with Web Speech API mic + text fallback for natural commands (*"kill port 3000"*, *"focus mode on"*, *"caffeine 30 minutes"*, *"start pomodoro"*, *"status"*) | `voice.py` + Web Speech API | ✅ Phase 3 |
+| **Cross-Platform Graceful Support** | Safe non-Windows fallbacks across telemetry, ports, power, caffeine, and clipboard modules without `ctypes.windll` or `powercfg` crashes | OS-guarded adapters | ✅ Phase 3 |
+| **Liquid Glass UI v3** | Translucent 4-tab HUD (**Overview**, **Clipboard History**, **Quick Tools**, **Plugins & Widgets**) + glowing Voice/Command Bar | `backdrop-filter: blur(24px)` | ✅ Phase 3 |
 
 ---
 
@@ -37,7 +40,7 @@ WinBar brings the crisp utility of macOS menu-bar power tools to Windows — com
 
 ```mermaid
 flowchart LR
-    Tray["Native Windows Tray\n(pystray + Pillow)"] -->|Opens / Quick Actions| UI["Liquid Glass UI v2\n(Overview · Clipboard · Quick Tools)"]
+    Tray["Native Windows Tray\n(pystray + Pillow)"] -->|Opens / Quick Actions| UI["Liquid Glass UI v3\n(Voice Bar · Overview · Clipboard · Tools · Plugins)"]
     CLI["CLI Entrypoint\n(winbar / --web-only / --status)"] --> API["Local FastAPI Server\n(127.0.0.1:41920)"]
     UI -->|Live JSON Poll & REST| API
 
@@ -49,8 +52,36 @@ flowchart LR
         API --> CLIP["clipboard.py\nSQLite History · Win32 Poller"]
         API --> OCR["ocr.py\nImageGrab · Windows WinRT OCR"]
         API --> CAFF["caffeine.py\nSetThreadExecutionState · Timer"]
+        API --> VOICE["voice.py\nNatural-Language Voice-to-Action"]
+        API --> PLUG["plugins/\nPomodoro · Ollama · Notes · ~/.winbar/plugins"]
     end
 ```
+
+---
+
+## Modular Plugins & Custom Widgets
+
+WinBar v0.3.0 ships with **3 built-in modular widgets** out of the box:
+
+1. **🍅 Pomodoro Focus Timer** — 25m focus / 5m break timer with live countdown, progress bar, start/pause/reset, and session counter.
+2. **🦙 Local Ollama AI Manager** — Queries `http://127.0.0.1:11434/api/tags` & `/api/ps` with a short timeout to display installed & actively loaded local LLM models (with graceful offline status when Ollama isn't running).
+3. **📝 Quick Scratchpad Notes** — Instant local checklist persisted in `~/.winbar/notes.json` (add, check off, delete, clear done).
+
+Want to build your own widget in 20 lines of Python? Read the **[Plugin Authoring Guide (PLUGIN_GUIDE.md)](PLUGIN_GUIDE.md)**.
+
+---
+
+## Voice-to-Action Commands
+
+Click the glowing **🎙️ Mic button** (Web Speech API) or type directly into the top Command Bar:
+
+- `"kill port 3000"` / `"stop port 5173"`
+- `"focus mode on"` / `"battery mode"` / `"normal mode"`
+- `"reclaim ram"` / `"free memory"`
+- `"caffeine 30 minutes"` / `"keep awake"` / `"caffeine off"`
+- `"start pomodoro"` / `"pause pomodoro"` / `"reset pomodoro"`
+- `"screenshot ocr"` / `"capture text"`
+- `"status"` / `"how is my cpu"`
 
 ---
 
@@ -86,14 +117,14 @@ winbar
 | `winbar` | Launches the native Windows system tray icon + starts the local server (`127.0.0.1:41920`) + opens the Liquid Glass UI. |
 | `winbar --web-only` | Starts only the local Liquid Glass web dashboard without a tray icon. |
 | `winbar --no-open` | Starts WinBar silently without auto-opening a browser tab. |
-| `winbar --status` | Prints a crisp one-shot telemetry summary (CPU, RAM, Disk, Battery, Network, WSL2, Power Plan, Caffeine, Clipboard, Dev Ports) and exits with code `0`. |
+| `winbar --status` | Prints a crisp one-shot telemetry summary (CPU, RAM, Disk, Battery, Network, WSL2, Power Plan, Caffeine, Clipboard, Plugins, Dev Ports) and exits with code `0`. |
 | `python -m winbar --status` | Module-mode equivalent of `winbar --status`. |
 
 ---
 
 ## Roadmap
 
-### Phase 1 — Core MVP (Complete)
+### Phase 1 — Core MVP (Complete — v0.1.0)
 - [x] Native Windows system tray icon (`pystray` + `Pillow`)
 - [x] Translucent Liquid Glass local dashboard (`127.0.0.1`, zero Electron)
 - [x] Live CPU, RAM, Disk, Battery, and Network speed mini-monitor with sparklines
@@ -107,13 +138,14 @@ winbar
 - [x] Instant Screenshot OCR via `Pillow.ImageGrab` + Windows native `Windows.Media.Ocr.OcrEngine` (auto-copies to clipboard)
 - [x] Caffeine / Keep-Awake Mode (`SetThreadExecutionState`) with `15m / 30m / 1h / ∞` presets and automatic expiry timer
 - [x] Auto-Unplug Battery Rules watcher (auto Power Saver on battery, automatic scheme restore on AC reconnect)
-- [x] Liquid Glass UI v2 with sleek translucent tabs (**Overview & Monitor**, **Clipboard History**, **Quick Tools**)
+- [x] Liquid Glass UI v2 with sleek translucent tabs (**Overview**, **Clipboard History**, **Quick Tools**)
 
-### Phase 3 — Power User Ecosystem & Packaging
-- [ ] Single-file portable `.exe` and Winget (`winget install winbar`) distribution
-- [ ] Frameless Win32 / WebView2 anchored tray popover with global hotkey (`Win + Shift + B`)
-- [ ] GPU utilization & VRAM telemetry (NVIDIA NVML / Windows Performance Counters)
-- [ ] Custom plugin tiles & Start-with-Windows registry toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
+### Phase 3 — Modular Plugins, Voice-to-Action & Cross-Platform (Complete — v0.3.0)
+- [x] Modular Widget & Plugin Architecture (`WinBarPlugin`, `PluginManager`, auto-discovery from `~/.winbar/plugins/`, persisted `~/.winbar/plugins.json`)
+- [x] 3 built-in widgets: **Pomodoro Focus Timer**, **Local Ollama AI Manager**, and **Quick Scratchpad Notes** (`~/.winbar/notes.json`)
+- [x] Voice-to-Action Command Engine (`voice.py` + `/api/voice/command` + glowing Web Speech API & text fallback Command Bar)
+- [x] Cross-platform graceful degradation for Linux/macOS without `ctypes.windll` or `powercfg` crashes
+- [x] Liquid Glass UI v3 **Plugins & Widgets** tab + [PLUGIN_GUIDE.md](PLUGIN_GUIDE.md) + full automated `pytest` coverage
 
 ---
 

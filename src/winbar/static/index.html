@@ -21,7 +21,7 @@
           <span class="brand-bar"></span>
         </div>
         <div>
-          <h1>WinBar <span class="badge-ver" id="app-version">v0.2.0</span></h1>
+          <h1>WinBar <span class="badge-ver" id="app-version">v0.3.0</span></h1>
           <p class="subtitle" id="host-info">Connecting to local telemetry…</p>
         </div>
       </div>
@@ -37,16 +37,37 @@
       </div>
     </header>
 
+    <!-- Voice-to-Action & Command Bar -->
+    <section class="voice-bar-wrap" aria-label="Voice and Command Bar">
+      <div class="voice-command-bar">
+        <button class="glass-btn voice-mic-btn" id="btn-voice-mic" title="Speak a command (Web Speech API)" aria-label="Voice Command">
+          🎙️
+        </button>
+        <input
+          type="text"
+          id="voice-input"
+          class="voice-input"
+          placeholder='Speak or type: "kill port 3000", "focus mode on", "start pomodoro", "status"…'
+          autocomplete="off"
+        />
+        <button class="glass-btn primary-btn sm" id="btn-voice-run">Run</button>
+      </div>
+      <div class="voice-feedback hidden" id="voice-feedback" role="status" aria-live="polite"></div>
+    </section>
+
     <!-- Liquid Glass Navigation Tabs -->
     <nav class="glass-tabs" role="tablist" aria-label="WinBar sections">
       <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="overview" id="tab-overview">
-        <span>📊</span> Overview &amp; Monitor
+        <span>📊</span> Overview
       </button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="clipboard" id="tab-clipboard">
         <span>📋</span> Clipboard History <span class="tab-count" id="tab-clip-count">0</span>
       </button>
       <button class="tab-btn" role="tab" aria-selected="false" data-tab="tools" id="tab-tools">
         <span>⚡</span> Quick Tools
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="plugins" id="tab-plugins">
+        <span>🧩</span> Plugins &amp; Widgets <span class="tab-count" id="tab-plugin-count">3</span>
       </button>
     </nav>
 
@@ -323,8 +344,28 @@
       </section>
     </div>
 
+    <!-- TAB 4: MODULAR PLUGINS & WIDGETS -->
+    <div class="tab-panel hidden" id="panel-plugins" role="tabpanel" aria-labelledby="tab-plugins">
+      <div class="plugins-widgets-grid" id="plugins-widgets-grid">
+        <div class="empty-state">Loading modular widgets…</div>
+      </div>
+
+      <section class="glass-card" aria-labelledby="sec-plugins-manage">
+        <div class="card-head">
+          <div>
+            <h2 id="sec-plugins-manage">Installed Plugins &amp; Widgets</h2>
+            <span class="meta-text" id="plugins-dir-hint">Drop custom .py plugins in ~/.winbar/plugins/</span>
+          </div>
+          <span class="pill-tag" id="plugins-enabled-badge">3 / 3 Enabled</span>
+        </div>
+        <div class="plugins-manage-list" id="plugins-manage-list">
+          <div class="empty-state">Loading plugin registry…</div>
+        </div>
+      </section>
+    </div>
+
     <footer class="glass-footer">
-      <span>WinBar v0.2.0 · Ultra-Light Liquid Glass Windows Toolkit</span>
+      <span>WinBar v0.3.0 · Ultra-Light Liquid Glass Windows Toolkit</span>
       <span>127.0.0.1 local-only · Zero Electron bloat</span>
     </footer>
   </main>

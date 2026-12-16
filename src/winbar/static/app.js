@@ -272,8 +272,14 @@
       if (data.clipboard) {
         $("tab-clip-count").textContent = String(data.clipboard.total ?? 0);
       }
+      if (data.plugins) {
+        $("tab-plugin-count").textContent = String(data.plugins.enabled ?? 0);
+      }
       if (activeTab === "clipboard") {
         fetchClipboard();
+      }
+      if (activeTab === "plugins") {
+        fetchPlugins();
       }
     } catch (_err) {
       $("live-status").textContent = "Reconnecting…";
@@ -304,11 +310,14 @@
         b.classList.toggle("is-active", isAct);
         b.setAttribute("aria-selected", String(isAct));
       });
-      ["overview", "clipboard", "tools"].forEach((name) => {
+      ["overview", "clipboard", "tools", "plugins"].forEach((name) => {
         $(`panel-${name}`).classList.toggle("hidden", name !== target);
       });
       if (target === "clipboard") {
         fetchClipboard();
+      }
+      if (target === "plugins") {
+        fetchPlugins();
       }
     });
   });
@@ -317,6 +326,7 @@
   $("btn-refresh").addEventListener("click", () => {
     fetchStatus();
     if (activeTab === "clipboard") fetchClipboard();
+    if (activeTab === "plugins") fetchPlugins();
     showToast("Refreshed.");
   });
 
@@ -540,6 +550,366 @@
     } catch (_err) {
       showToast("OCR text was already copied by WinBar.");
     }
+  });
+
+  // --- Modular Plugins & Widgets ---
+  function renderPomodoroWidget(plugin) {
+    const st = plugin.state || {};
+    const phaseLabel = st.phase === "break" ? "Break" : "Focus";
+    const badgeClass = st.running ? "active-focus" : (st.phase === "break" ? "active-battery" : "");
+    return `
+      <section class="glass-card plugin-widget-card" data-plugin-card="pomodoro">
+        <div class="card-head">
+          <h2>${escapeHtml(plugin.icon || "🍅")} ${escapeHtml(plugin.name)}</h2>
+          <span class="pill-tag ${badgeClass}">${phaseLabel}${st.running ? " · Running" : ""}</span>
+        </div>
+        <div class="pomodoro-clock">${escapeHtml(st.remaining_display || "25:00")}</div>
+        <div class="progress-track">
+          <div class="progress-fill cpu-fill" style="width:${Number(st.progress_percent || 0)}%"></div>
+        </div>
+        <div class="meta-text" style="display:flex;justify-content:space-between;">
+          <span>${st.work_minutes || 25}m work / ${st.break_minutes || 5}m break</span>
+          <span>Completed: ${st.completed_sessions || 0}</span>
+        </div>
+        <div class="pomodoro-controls">
+          <button class="glass-btn primary-btn sm" data-plugin-id="pomodoro" data-plugin-action="${st.running ? "pause" : "start"}">
+            ${st.running ? "⏸ Pause" : "▶ Start"}
+          </button>
+          <button class="glass-btn sm" data-plugin-id="pomodoro" data-plugin-action="reset">↺ Reset</button>
+          <button class="glass-btn subtle-btn sm" data-plugin-id="pomodoro" data-plugin-action="switch_phase">
+            ${st.phase === "break" ? "Focus" : "Break"}
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderOllamaWidget(plugin) {
+    const st = plugin.state || {};
+    const online = Boolean(st.online);
+    const runningSet = new Set((st.running_models || []).map((m) => m.name));
+    let bodyHtml = "";
+    if (!online) {
+      bodyHtml = `<div class="empty-state">${escapeHtml(st.message || "Ollama is offline.")}</div>`;
+    } else if (!st.models || !st.models.length) {
+      bodyHtml = `<div class="empty-state">Ollama is online, but no models are installed yet.</div>`;
+    } else {
+      bodyHtml = `<div class="ollama-models-list">${st.models
+        .map((m) => {
+          const isRun = runningSet.has(m.name);
+          return `
+            <div class="ollama-model-row ${isRun ? "is-running" : ""}">
+              <div>
+                <strong>${escapeHtml(m.name)}</strong>
+                ${m.parameter_size ? `<span class="meta-text"> · ${escapeHtml(m.parameter_size)}</span>` : ""}
+              </div>
+              <span class="pill-tag ${isRun ? "active-battery" : ""}">${isRun ? "Loaded" : escapeHtml(m.size_display || "")}</span>
+            </div>
+          `;
+        })
+        .join("")}</div>`;
+    }
+    return `
+      <section class="glass-card plugin-widget-card" data-plugin-card="ollama">
+        <div class="card-head">
+          <h2>${escapeHtml(plugin.icon || "🦙")} ${escapeHtml(plugin.name)}</h2>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="pill-tag ${online ? "active-battery" : "active-warn"}">${online ? "Online" : "Offline"}</span>
+            <button class="glass-btn subtle-btn sm" data-plugin-id="ollama" data-plugin-action="refresh" title="Refresh Ollama">↻</button>
+          </div>
+        </div>
+        <p class="meta-text">${escapeHtml(st.message || "")}</p>
+        ${bodyHtml}
+      </section>
+    `;
+  }
+
+  function renderNotesWidget(plugin) {
+    const st = plugin.state || {};
+    const notes = st.notes || [];
+    const listHtml = notes.length
+      ? notes
+          .map(
+            (n) => `
+          <div class="note-item ${n.done ? "is-done" : ""}">
+            <label class="note-label">
+              <input type="checkbox" data-note-toggle="${escapeHtml(n.id)}" ${n.done ? "checked" : ""} />
+              <span class="note-text">${escapeHtml(n.text)}</span>
+            </label>
+            <button class="glass-btn subtle-btn sm" data-note-del="${escapeHtml(n.id)}" title="Delete note">✕</button>
+          </div>
+        `
+          )
+          .join("")
+      : `<div class="empty-state">No scratchpad notes yet. Add a quick reminder above.</div>`;
+
+    return `
+      <section class="glass-card plugin-widget-card full-span" data-plugin-card="notes">
+        <div class="card-head">
+          <div>
+            <h2>${escapeHtml(plugin.icon || "📝")} ${escapeHtml(plugin.name)}</h2>
+            <span class="meta-text">${st.pending_count || 0} active · ${st.done_count || 0} done · ~/.winbar/notes.json</span>
+          </div>
+          <button class="glass-btn subtle-btn sm" data-plugin-id="notes" data-plugin-action="clear_done">Clear Done</button>
+        </div>
+        <form class="notes-add-row" id="notes-add-form">
+          <input type="text" id="note-new-input" class="glass-input" placeholder="Jot down a quick note or Markdown task…" autocomplete="off" />
+          <button type="submit" class="glass-btn primary-btn sm">Add</button>
+        </form>
+        <div class="notes-list">${listHtml}</div>
+      </section>
+    `;
+  }
+
+  function renderGenericPluginWidget(plugin) {
+    const st = plugin.state || {};
+    const entries = Object.entries(st);
+    const kvHtml = entries.length
+      ? `<div class="plugin-kv-list">${entries
+          .map(
+            ([k, v]) => `
+            <div class="plugin-kv-row">
+              <span class="meta-text">${escapeHtml(k)}</span>
+              <strong>${escapeHtml(typeof v === "object" ? JSON.stringify(v) : String(v))}</strong>
+            </div>
+          `
+          )
+          .join("")}</div>`
+      : `<div class="empty-state">Plugin active (no state keys).</div>`;
+    return `
+      <section class="glass-card plugin-widget-card" data-plugin-card="${escapeHtml(plugin.id)}">
+        <div class="card-head">
+          <h2>${escapeHtml(plugin.icon || "🧩")} ${escapeHtml(plugin.name)}</h2>
+          <span class="pill-tag active-focus">v${escapeHtml(plugin.version || "1.0.0")}</span>
+        </div>
+        <p class="meta-text">${escapeHtml(plugin.description || "")}</p>
+        ${kvHtml}
+      </section>
+    `;
+  }
+
+  function renderPlugins(data) {
+    const plugins = data.plugins || [];
+    const enabledPlugins = plugins.filter((p) => p.enabled);
+
+    $("tab-plugin-count").textContent = String(enabledPlugins.length);
+    $("plugins-enabled-badge").textContent = `${enabledPlugins.length} / ${plugins.length} Enabled`;
+    if (data.plugins_dir) {
+      $("plugins-dir-hint").textContent = `Custom plugins folder: ${data.plugins_dir}`;
+    }
+
+    const activeInput = document.activeElement;
+    const isTypingNote = activeInput && activeInput.id === "note-new-input";
+    const draftNoteText = isTypingNote ? activeInput.value : "";
+
+    const widgetsGrid = $("plugins-widgets-grid");
+    if (!enabledPlugins.length) {
+      widgetsGrid.innerHTML = `<div class="glass-card full-span empty-state">All plugins are disabled. Toggle one below to show its widget.</div>`;
+    } else {
+      widgetsGrid.innerHTML = enabledPlugins
+        .map((p) => {
+          if (p.id === "pomodoro") return renderPomodoroWidget(p);
+          if (p.id === "ollama") return renderOllamaWidget(p);
+          if (p.id === "notes") return renderNotesWidget(p);
+          return renderGenericPluginWidget(p);
+        })
+        .join("");
+    }
+
+    if (isTypingNote && $("note-new-input")) {
+      $("note-new-input").value = draftNoteText;
+      $("note-new-input").focus();
+    }
+
+    const manageList = $("plugins-manage-list");
+    manageList.innerHTML = plugins
+      .map(
+        (p) => `
+        <div class="plugin-manage-row">
+          <div class="plugin-manage-info">
+            <span class="plugin-icon">${escapeHtml(p.icon || "🧩")}</span>
+            <div>
+              <strong>${escapeHtml(p.name)}</strong>
+              <span class="meta-text"> · v${escapeHtml(p.version)} ${p.builtin ? "(Built-in)" : "(Custom)"}</span>
+              <p class="meta-text">${escapeHtml(p.description || "")}</p>
+            </div>
+          </div>
+          <label class="glass-switch" aria-label="Toggle ${escapeHtml(p.name)}">
+            <input type="checkbox" data-plugin-toggle="${escapeHtml(p.id)}" ${p.enabled ? "checked" : ""} />
+            <span class="switch-slider"></span>
+          </label>
+        </div>
+      `
+      )
+      .join("");
+  }
+
+  async function fetchPlugins() {
+    try {
+      const res = await fetch("/api/plugins");
+      if (!res.ok) return;
+      const data = await res.json();
+      renderPlugins(data);
+    } catch (_err) {
+      // ignore transient errors
+    }
+  }
+
+  $("plugins-widgets-grid").addEventListener("click", async (event) => {
+    const actBtn = event.target.closest("[data-plugin-action]");
+    if (actBtn) {
+      const id = actBtn.getAttribute("data-plugin-id");
+      const action = actBtn.getAttribute("data-plugin-action");
+      try {
+        const res = await apiRequest(`/api/plugins/${id}/action`, "POST", { action, payload: {} });
+        showToast(res.message || "Action executed.");
+        fetchPlugins();
+      } catch (e) {
+        showToast(e.message);
+      }
+      return;
+    }
+
+    const delNoteBtn = event.target.closest("[data-note-del]");
+    if (delNoteBtn) {
+      const noteId = delNoteBtn.getAttribute("data-note-del");
+      try {
+        const res = await apiRequest("/api/plugins/notes/action", "POST", {
+          action: "delete",
+          payload: { id: noteId },
+        });
+        showToast(res.message || "Deleted note.");
+        fetchPlugins();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+  });
+
+  $("plugins-widgets-grid").addEventListener("change", async (event) => {
+    const cb = event.target.closest("[data-note-toggle]");
+    if (!cb) return;
+    const noteId = cb.getAttribute("data-note-toggle");
+    try {
+      await apiRequest("/api/plugins/notes/action", "POST", {
+        action: "toggle",
+        payload: { id: noteId },
+      });
+      fetchPlugins();
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+
+  $("plugins-widgets-grid").addEventListener("submit", async (event) => {
+    if (event.target.id !== "notes-add-form") return;
+    event.preventDefault();
+    const input = $("note-new-input");
+    const text = (input ? input.value : "").trim();
+    if (!text) return;
+    try {
+      const res = await apiRequest("/api/plugins/notes/action", "POST", {
+        action: "add",
+        payload: { text },
+      });
+      if (input) input.value = "";
+      showToast(res.message || "Added note.");
+      fetchPlugins();
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+
+  $("plugins-manage-list").addEventListener("change", async (event) => {
+    const toggle = event.target.closest("[data-plugin-toggle]");
+    if (!toggle) return;
+    const id = toggle.getAttribute("data-plugin-toggle");
+    const enabled = toggle.checked;
+    try {
+      const res = await apiRequest(`/api/plugins/${id}/toggle`, "POST", { enabled });
+      showToast(res.message || "Updated plugin.");
+      fetchPlugins();
+      fetchStatus();
+    } catch (e) {
+      showToast(e.message);
+      toggle.checked = !enabled;
+    }
+  });
+
+  // --- Voice-to-Action Command Bar (Web Speech API + Text Fallback) ---
+  async function runVoiceCommand(transcript) {
+    const text = (transcript || "").trim();
+    if (!text) return;
+    const feedback = $("voice-feedback");
+    feedback.textContent = `Running: "${text}"…`;
+    feedback.className = "voice-feedback";
+    try {
+      const res = await apiRequest("/api/voice/command", "POST", { transcript: text });
+      feedback.textContent = `${res.ok ? "✓" : "⚠"} ${res.message || "Done."}`;
+      feedback.className = "voice-feedback" + (res.ok ? "" : " is-error");
+      showToast(res.message || "Command executed.");
+      fetchStatus();
+      if (activeTab === "plugins") fetchPlugins();
+    } catch (e) {
+      feedback.textContent = `⚠ ${e.message}`;
+      feedback.className = "voice-feedback is-error";
+      showToast(e.message);
+    }
+  }
+
+  $("btn-voice-run").addEventListener("click", () => {
+    runVoiceCommand($("voice-input").value);
+  });
+
+  $("voice-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      runVoiceCommand($("voice-input").value);
+    }
+  });
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognition = null;
+  let isListening = false;
+
+  $("btn-voice-mic").addEventListener("click", () => {
+    if (!SpeechRecognition) {
+      showToast("Web Speech API unavailable in this browser — type your command in the bar!");
+      $("voice-input").focus();
+      return;
+    }
+    if (isListening && recognition) {
+      recognition.stop();
+      return;
+    }
+    recognition = new SpeechRecognition();
+    recognition.lang = "en-US";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+      isListening = true;
+      $("btn-voice-mic").classList.add("is-listening");
+      $("voice-input").placeholder = "Listening… speak a WinBar command";
+    };
+
+    recognition.onresult = (event) => {
+      const spoken = event.results[0][0].transcript;
+      $("voice-input").value = spoken;
+      runVoiceCommand(spoken);
+    };
+
+    recognition.onerror = (event) => {
+      showToast(`Voice recognition error: ${event.error}`);
+    };
+
+    recognition.onend = () => {
+      isListening = false;
+      $("btn-voice-mic").classList.remove("is-listening");
+      $("voice-input").placeholder = 'Speak or type: "kill port 3000", "focus mode on", "start pomodoro", "status"…';
+    };
+
+    recognition.start();
   });
 
   // Start live polling every 2 seconds

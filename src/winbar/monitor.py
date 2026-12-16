@@ -82,10 +82,16 @@ class SystemMonitor:
 
     def __init__(self, disk_path: str | None = None) -> None:
         self.disk_path = disk_path or self._default_disk_path()
-        self._last_net = psutil.net_io_counters()
+        try:
+            self._last_net = psutil.net_io_counters()
+        except Exception:
+            self._last_net = None
         self._last_net_ts = time.monotonic()
         # Prime psutil CPU percent so subsequent non-blocking calls are accurate.
-        psutil.cpu_percent(interval=None)
+        try:
+            psutil.cpu_percent(interval=None)
+        except Exception:
+            pass
 
     @staticmethod
     def _default_disk_path() -> str:
@@ -95,7 +101,10 @@ class SystemMonitor:
 
     def sample_cpu(self, interval: float | None = None) -> CpuMetrics:
         pct = float(psutil.cpu_percent(interval=interval))
-        freq = psutil.cpu_freq()
+        try:
+            freq = psutil.cpu_freq()
+        except Exception:
+            freq = None
         return CpuMetrics(
             percent=round(pct, 1),
             cores_logical=psutil.cpu_count(logical=True) or 1,
@@ -128,7 +137,10 @@ class SystemMonitor:
         )
 
     def sample_battery(self) -> BatteryMetrics:
-        batt = psutil.sensors_battery()
+        try:
+            batt = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
+        except Exception:
+            batt = None
         if batt is None:
             return BatteryMetrics(
                 present=False,
@@ -156,11 +168,24 @@ class SystemMonitor:
 
     def sample_network(self) -> NetworkMetrics:
         now = time.monotonic()
-        current = psutil.net_io_counters()
+        try:
+            current = psutil.net_io_counters()
+        except Exception:
+            current = None
+        if current is None:
+            return NetworkMetrics(
+                upload_bps=0.0,
+                download_bps=0.0,
+                upload_display=format_speed(0.0),
+                download_display=format_speed(0.0),
+                bytes_sent_total=0,
+                bytes_recv_total=0,
+            )
         elapsed = max(now - self._last_net_ts, 1e-3)
+        prev = self._last_net or current
 
-        up_bps = max(0.0, (current.bytes_sent - self._last_net.bytes_sent) / elapsed)
-        down_bps = max(0.0, (current.bytes_recv - self._last_net.bytes_recv) / elapsed)
+        up_bps = max(0.0, (current.bytes_sent - prev.bytes_sent) / elapsed)
+        down_bps = max(0.0, (current.bytes_recv - prev.bytes_recv) / elapsed)
 
         self._last_net = current
         self._last_net_ts = now
