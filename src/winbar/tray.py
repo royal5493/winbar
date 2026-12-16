@@ -9,6 +9,9 @@ from typing import Callable
 from PIL import Image, ImageDraw
 import pystray
 
+from winbar.caffeine import CaffeineManager
+from winbar.clipboard import ClipboardManager
+from winbar.ocr import capture_and_ocr
 from winbar.power import PowerManager
 from winbar.wsl import reclaim_memory
 
@@ -53,10 +56,14 @@ class WinBarTray:
         self,
         dashboard_url: str,
         power_manager: PowerManager | None = None,
+        caffeine_manager: CaffeineManager | None = None,
+        clipboard_manager: ClipboardManager | None = None,
         on_quit: Callable[[], None] | None = None,
     ) -> None:
         self.dashboard_url = dashboard_url
         self.power_manager = power_manager or PowerManager()
+        self.caffeine_manager = caffeine_manager or CaffeineManager()
+        self.clipboard_manager = clipboard_manager
         self.on_quit = on_quit
         self._icon: pystray.Icon | None = None
 
@@ -91,6 +98,22 @@ class WinBarTray:
             daemon=True,
         ).start()
 
+    def _toggle_caffeine(self, _icon: pystray.Icon, _item: pystray.MenuItem) -> None:
+        def _run() -> None:
+            if self.caffeine_manager.get_status().get("active"):
+                self.caffeine_manager.disable()
+            else:
+                self.caffeine_manager.enable(duration_minutes=0)
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _quick_ocr(self, _icon: pystray.Icon, _item: pystray.MenuItem) -> None:
+        threading.Thread(
+            target=capture_and_ocr,
+            kwargs={"mode": "full", "clipboard_manager": self.clipboard_manager},
+            daemon=True,
+        ).start()
+
     def _quit(self, icon: pystray.Icon, _item: pystray.MenuItem) -> None:
         icon.stop()
         if self.on_quit:
@@ -102,6 +125,8 @@ class WinBarTray:
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Toggle Focus Mode (High Perf)", self._toggle_focus),
             pystray.MenuItem("Toggle Battery Mode (Saver)", self._toggle_battery),
+            pystray.MenuItem("Toggle Caffeine (Keep Awake)", self._toggle_caffeine),
+            pystray.MenuItem("1-Click Screen OCR -> Clipboard", self._quick_ocr),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Reclaim Standby RAM", self._reclaim_standby),
             pystray.MenuItem("Shutdown WSL2 (Free vmmem)", self._shutdown_wsl),

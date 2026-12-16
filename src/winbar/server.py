@@ -5,13 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from winbar import __version__
+from winbar.caffeine import CaffeineManager
+from winbar.clipboard import ClipboardManager
 from winbar.monitor import SystemMonitor
+from winbar.ocr import capture_and_ocr
 from winbar.ports import kill_process_by_pid, scan_listening_ports
 from winbar.power import PowerManager
 from winbar.wsl import get_wsl_and_standby_status, reclaim_memory
@@ -31,9 +34,24 @@ class PowerSchemeRequest(BaseModel):
     guid: str
 
 
+class AutoUnplugRequest(BaseModel):
+    enabled: bool
+
+
+class CaffeineRequest(BaseModel):
+    enabled: bool = True
+    duration_minutes: int = 0
+
+
+class OcrCaptureRequest(BaseModel):
+    mode: str = "full"
+
+
 def create_app(
     monitor: SystemMonitor | None = None,
     power_manager: PowerManager | None = None,
+    clipboard_manager: ClipboardManager | None = None,
+    caffeine_manager: CaffeineManager | None = None,
 ) -> FastAPI:
     """Create and configure the WinBar FastAPI application."""
     app = FastAPI(
@@ -45,6 +63,8 @@ def create_app(
 
     sys_monitor = monitor or SystemMonitor()
     pwr = power_manager or PowerManager()
+    clip = clipboard_manager or ClipboardManager()
+    caff = caffeine_manager or CaffeineManager()
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
@@ -73,8 +93,11 @@ def create_app(
             "wsl": get_wsl_and_standby_status(),
             "power": pwr.get_status(),
             "ports": ports,
+            "caffeine": caff.get_status(),
+            "clipboard": clip.get_summary(),
         }
 
+    # --- WSL2 & Standby RAM ---
     @app.get("/api/wsl")
     def api_wsl_status() -> dict[str, Any]:
         return get_wsl_and_standby_status()
@@ -83,6 +106,7 @@ def create_app(
     def api_wsl_reclaim(payload: ReclaimRequest) -> dict[str, Any]:
         return reclaim_memory(shutdown_wsl=payload.shutdown_wsl)
 
+    # --- Dev Port Killer ---
     @app.get("/api/ports")
     def api_ports(include_all: bool = Query(default=True)) -> dict[str, Any]:
         ports = scan_listening_ports(include_all=include_all)
@@ -96,6 +120,7 @@ def create_app(
             raise HTTPException(status_code=400, detail=result.get("message", "Unable to kill process."))
         return result
 
+    # --- Power & Auto-Unplug ---
     @app.get("/api/power")
     def api_power_status() -> dict[str, Any]:
         return pwr.get_status()
@@ -110,5 +135,88 @@ def create_app(
         if not ok:
             raise HTTPException(status_code=400, detail=f"Failed to activate scheme {payload.guid}")
         return {"ok": True, "status": pwr.get_status()}
+
+    @app.get("/api/power/auto-unplug")
+    def api_power_auto_unplug_get() -> dict[str, Any]:
+        return pwr.get_auto_unplug_status()
+
+    @app.post("/api/power/auto-unplug")
+    def api_power_auto_unplug_post(payload: AutoUnplugRequest) -> dict[str, Any]:
+        return pwr.set_auto_unplug(payload.enabled)
+
+    # --- Smart Clipboard History ---
+    @app.get("/api/clipboard")
+    def api_clipboard_list(
+        q: str = Query(default=""),
+        limit: int = Query(default=50, ge=1, le=500),
+    ) -> dict[str, Any]:
+        entries = clip.list_entries(query=q, limit=limit)
+        summary = clip.get_summary()
+        return {
+            "count": len(entries),
+            "total": summary["total"],
+            "pinned_count": summary["pinned"],
+            "query": q,
+            "entries": entries,
+        }
+
+    @app.post("/api/clipboard/{entry_id}/copy")
+    def api_clipboard_copy(entry_id: int) -> dict[str, Any]:
+        result = clip.copy_entry(entry_id)
+        if not result.get("ok"):
+            raise HTTPException(status_code=404, detail=result.get("message", "Entry not found."))
+        return result
+
+    @app.post("/api/clipboard/{entry_id}/pin")
+    def api_clipboard_pin(entry_id: int) -> dict[str, Any]:
+        entry = clip.toggle_pin(entry_id)
+        if entry is None:
+            raise HTTPException(status_code=404, detail=f"Clipboard entry {entry_id} not found.")
+        return {
+            "ok": True,
+            "entry": entry,
+            "message": "Pinned entry." if entry["pinned"] else "Unpinned entry.",
+        }
+
+    @app.delete("/api/clipboard/{entry_id}")
+    def api_clipboard_delete(entry_id: int) -> dict[str, Any]:
+        deleted = clip.delete_entry(entry_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail=f"Clipboard entry {entry_id} not found.")
+        return {"ok": True, "id": entry_id, "message": "Deleted clipboard entry."}
+
+    @app.post("/api/clipboard/clear")
+    def api_clipboard_clear() -> dict[str, Any]:
+        removed = clip.clear_unpinned()
+        return {
+            "ok": True,
+            "removed": removed,
+            "message": f"Cleared {removed} unpinned clipboard entries.",
+        }
+
+    # --- Instant Screenshot OCR ---
+    @app.post("/api/ocr/capture")
+    def api_ocr_capture(
+        payload: OcrCaptureRequest | None = Body(default=None),
+    ) -> dict[str, Any]:
+        mode = payload.mode if payload else "full"
+        result = capture_and_ocr(mode=mode, clipboard_manager=clip)
+        if not result.get("ok"):
+            raise HTTPException(status_code=400, detail=result.get("message", "OCR capture failed."))
+        return result
+
+    # --- Caffeine / Keep-Awake ---
+    @app.get("/api/caffeine")
+    def api_caffeine_get() -> dict[str, Any]:
+        return caff.get_status()
+
+    @app.post("/api/caffeine")
+    def api_caffeine_post(payload: CaffeineRequest) -> dict[str, Any]:
+        if not payload.enabled:
+            return caff.disable()
+        result = caff.enable(duration_minutes=payload.duration_minutes)
+        if not result.get("ok"):
+            raise HTTPException(status_code=400, detail=result.get("message", "Failed to enable Caffeine."))
+        return result
 
     return app

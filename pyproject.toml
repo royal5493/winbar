@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "winbar"
-version = "0.1.0"
-description = "Ultra-Light Liquid Glass Windows Tray Super-Toolkit — live telemetry, WSL2 RAM reclaimer, dev port killer, and focus/battery power switcher."
+version = "0.2.0"
+description = "Ultra-Light Liquid Glass Windows Tray Super-Toolkit — live telemetry, WSL2 RAM reclaimer, dev port killer, smart clipboard history, Windows native OCR, caffeine mode, and auto-unplug battery rules."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.12"

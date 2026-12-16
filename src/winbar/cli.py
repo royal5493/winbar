@@ -11,6 +11,8 @@ from typing import Sequence
 import uvicorn
 
 from winbar import __version__
+from winbar.caffeine import CaffeineManager
+from winbar.clipboard import ClipboardManager
 from winbar.monitor import SystemMonitor
 from winbar.ports import scan_listening_ports
 from winbar.power import PowerManager
@@ -27,6 +29,8 @@ def print_status_summary() -> int:
     wsl = get_wsl_and_standby_status()
     power = PowerManager().get_status()
     dev_ports = scan_listening_ports(include_all=False)
+    clip_summary = ClipboardManager().get_summary()
+    caff_status = CaffeineManager().get_status()
 
     cpu = snap["cpu"]
     mem = snap["memory"]
@@ -59,7 +63,9 @@ def print_status_summary() -> int:
         f"  Battery  : {batt_str}",
         f"  Network  : Down {net['download_display']}  |  Up {net['upload_display']}",
         f"  WSL2     : {wsl_str}",
-        f"  Power    : {active_plan}  [Mode: {power.get('mode', 'normal').title()}]",
+        f"  Power    : {active_plan}  [Mode: {power.get('mode', 'normal').title()} | Auto-Unplug: {'On' if power.get('auto_unplug') else 'Off'}]",
+        f"  Caffeine : {caff_status['remaining_display']}",
+        f"  Clipboard: {clip_summary['total']} saved ({clip_summary['pinned']} pinned)",
         f"  DevPorts : {len(dev_ports)} active"
         + (
             " -> " + ", ".join(f":{p['port']} ({p['process_name']})" for p in dev_ports[:6])
@@ -121,7 +127,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     url = f"http://{args.host}:{args.port}"
     monitor = SystemMonitor()
     power_manager = PowerManager()
-    app = create_app(monitor=monitor, power_manager=power_manager)
+    clipboard_manager = ClipboardManager()
+    caffeine_manager = CaffeineManager()
+
+    clipboard_manager.start()
+    power_manager.start_auto_unplug_watcher()
+
+    app = create_app(
+        monitor=monitor,
+        power_manager=power_manager,
+        clipboard_manager=clipboard_manager,
+        caffeine_manager=caffeine_manager,
+    )
 
     config = uvicorn.Config(
         app,
@@ -131,11 +148,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     server = uvicorn.Server(config)
 
+    def _cleanup() -> None:
+        clipboard_manager.stop()
+        power_manager.stop_auto_unplug_watcher()
+        caffeine_manager.disable()
+
     if args.web_only:
         print(f"WinBar Liquid Glass Dashboard running at {url} (Ctrl+C to stop)")
         if not args.no_open:
             threading.Timer(0.6, webbrowser.open, args=(url,)).start()
-        server.run()
+        try:
+            server.run()
+        finally:
+            _cleanup()
         return 0
 
     # Launch Uvicorn in background thread and run native Windows tray icon on main thread
@@ -149,11 +174,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     from winbar.tray import WinBarTray
 
     def _stop_server() -> None:
+        _cleanup()
         server.should_exit = True
 
     tray = WinBarTray(
         dashboard_url=url,
         power_manager=power_manager,
+        caffeine_manager=caffeine_manager,
+        clipboard_manager=clipboard_manager,
         on_quit=_stop_server,
     )
     try:

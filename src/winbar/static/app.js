@@ -4,6 +4,9 @@
   const ramHistory = [];
   let pollTimer = null;
   let toastTimer = null;
+  let searchTimer = null;
+  let activeTab = "overview";
+  let lastOcrText = "";
 
   const $ = (id) => document.getElementById(id);
 
@@ -21,6 +24,25 @@
     const mins = Math.floor((totalSeconds % 3600) / 60);
     if (days > 0) return `Uptime ${days}d ${hrs}h ${mins}m`;
     return `Uptime ${hrs}h ${mins}m`;
+  }
+
+  function formatRelativeTime(epochSeconds) {
+    const diff = Math.max(0, Math.floor(Date.now() / 1000 - epochSeconds));
+    if (diff < 10) return "just now";
+    if (diff < 60) return `${diff}s ago`;
+    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+    return `${Math.floor(diff / 86400)}d ago`;
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    }[ch]));
   }
 
   function renderSparkline(values, lineId) {
@@ -90,6 +112,44 @@
     $("power-plan-name").textContent = power.active_scheme ? power.active_scheme.name : "Unavailable";
     $("btn-focus").classList.toggle("is-active", mode === "focus");
     $("btn-battery").classList.toggle("is-active", mode === "battery");
+
+    // Auto-Unplug UI sync
+    const autoEnabled = Boolean(power.auto_unplug);
+    $("chk-auto-unplug").checked = autoEnabled;
+    const autoBadge = $("autounplug-badge");
+    autoBadge.textContent = autoEnabled ? (power.auto_unplug_triggered ? "Active (Battery)" : "Armed") : "Disabled";
+    autoBadge.className = "pill-tag" + (autoEnabled ? " active-battery" : "");
+
+    if (power.power_plugged === true) {
+      $("autounplug-ac-state").textContent = "AC status: Plugged in (AC Power)";
+    } else if (power.power_plugged === false) {
+      $("autounplug-ac-state").textContent = "AC status: On Battery (Unplugged)";
+    } else {
+      $("autounplug-ac-state").textContent = "AC status: Desktop / No battery sensor";
+    }
+  }
+
+  function renderCaffeine(caffeine) {
+    if (!caffeine) return;
+    const active = Boolean(caffeine.active);
+    const badge = $("caffeine-badge");
+    badge.textContent = active ? (caffeine.indefinite ? "Indefinite" : "Active") : "Off";
+    badge.className = "pill-tag" + (active ? " active-warn" : "");
+
+    $("caffeine-remaining").textContent = caffeine.remaining_display || (active ? "Awake" : "Off");
+
+    const headerPill = $("header-caffeine-pill");
+    if (active) {
+      headerPill.textContent = `☕ ${caffeine.remaining_display}`;
+      headerPill.className = "pill-tag active-warn";
+    } else {
+      headerPill.classList.add("hidden");
+    }
+
+    document.querySelectorAll("[data-caffeine-min]").forEach((btn) => {
+      const mins = Number(btn.getAttribute("data-caffeine-min"));
+      btn.classList.toggle("is-active", active && caffeine.duration_minutes === mins);
+    });
   }
 
   function renderWsl(wsl) {
@@ -145,14 +205,55 @@
       .join("");
   }
 
-  function escapeHtml(str) {
-    return String(str).replace(/[&<>"']/g, (ch) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    }[ch]));
+  function renderClipboardEntries(data) {
+    const entries = data.entries || [];
+    $("tab-clip-count").textContent = String(data.total ?? entries.length);
+    $("clip-summary").textContent = `${data.total ?? entries.length} saved (${data.pinned_count ?? 0} pinned) · Deduplicated SQLite`;
+
+    const list = $("clip-list");
+    if (!entries.length) {
+      const q = $("clip-search").value.trim();
+      list.innerHTML = `<div class="empty-state">${
+        q ? `No clipboard entries matching "${escapeHtml(q)}".` : "No clipboard history yet. Copy text anywhere on Windows to capture it."
+      }</div>`;
+      return;
+    }
+
+    list.innerHTML = entries
+      .map((item) => {
+        const pinLabel = item.pinned ? "★" : "☆";
+        return `
+          <div class="clip-row ${item.pinned ? "is-pinned" : ""}">
+            <div class="clip-body">
+              <div class="clip-text">${escapeHtml(item.preview || item.content)}</div>
+              <div class="clip-meta">
+                <span>${item.char_count} chars</span>
+                <span>·</span>
+                <span>${formatRelativeTime(item.created_at)}</span>
+                ${item.pinned ? "<span>· Pinned</span>" : ""}
+              </div>
+            </div>
+            <div class="clip-actions">
+              <button class="glass-btn sm pin-btn ${item.pinned ? "is-pinned" : ""}" data-clip-pin="${item.id}" title="${item.pinned ? "Unpin" : "Pin"}">${pinLabel}</button>
+              <button class="glass-btn primary-btn sm" data-clip-copy="${item.id}">Copy</button>
+              <button class="glass-btn subtle-btn sm" data-clip-del="${item.id}" title="Delete">✕</button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  async function fetchClipboard() {
+    try {
+      const q = encodeURIComponent($("clip-search").value.trim());
+      const res = await fetch(`/api/clipboard?q=${q}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      renderClipboardEntries(data);
+    } catch (_err) {
+      // ignore transient errors
+    }
   }
 
   async function fetchStatus() {
@@ -167,17 +268,25 @@
       renderPower(data.power);
       renderWsl(data.wsl);
       renderPorts(data.ports);
-    } catch (err) {
+      renderCaffeine(data.caffeine);
+      if (data.clipboard) {
+        $("tab-clip-count").textContent = String(data.clipboard.total ?? 0);
+      }
+      if (activeTab === "clipboard") {
+        fetchClipboard();
+      }
+    } catch (_err) {
       $("live-status").textContent = "Reconnecting…";
     }
   }
 
-  async function postJson(url, body = {}) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+  async function apiRequest(url, method = "POST", body = undefined) {
+    const opts = { method, headers: {} };
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(data.detail || data.message || `Request failed (${res.status})`);
@@ -185,17 +294,37 @@
     return data;
   }
 
-  // Event wiring
+  // Tab switching
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.getAttribute("data-tab");
+      activeTab = target;
+      document.querySelectorAll(".tab-btn").forEach((b) => {
+        const isAct = b.getAttribute("data-tab") === target;
+        b.classList.toggle("is-active", isAct);
+        b.setAttribute("aria-selected", String(isAct));
+      });
+      ["overview", "clipboard", "tools"].forEach((name) => {
+        $(`panel-${name}`).classList.toggle("hidden", name !== target);
+      });
+      if (target === "clipboard") {
+        fetchClipboard();
+      }
+    });
+  });
+
+  // Header & Overview controls
   $("btn-refresh").addEventListener("click", () => {
     fetchStatus();
-    showToast("Telemetry refreshed.");
+    if (activeTab === "clipboard") fetchClipboard();
+    showToast("Refreshed.");
   });
 
   $("chk-all-ports").addEventListener("change", fetchStatus);
 
   $("btn-focus").addEventListener("click", async () => {
     try {
-      const res = await postJson("/api/power/toggle", { mode: "focus" });
+      const res = await apiRequest("/api/power/toggle", "POST", { mode: "focus" });
       showToast(res.message || "Updated Focus Mode.");
       fetchStatus();
     } catch (e) {
@@ -205,7 +334,7 @@
 
   $("btn-battery").addEventListener("click", async () => {
     try {
-      const res = await postJson("/api/power/toggle", { mode: "battery" });
+      const res = await apiRequest("/api/power/toggle", "POST", { mode: "battery" });
       showToast(res.message || "Updated Battery Mode.");
       fetchStatus();
     } catch (e) {
@@ -215,7 +344,7 @@
 
   $("btn-restore-power").addEventListener("click", async () => {
     try {
-      const res = await postJson("/api/power/toggle", { mode: "normal" });
+      const res = await apiRequest("/api/power/toggle", "POST", { mode: "normal" });
       showToast(res.message || "Restored power plan.");
       fetchStatus();
     } catch (e) {
@@ -227,7 +356,7 @@
     const btn = $("btn-trim-ram");
     btn.disabled = true;
     try {
-      const res = await postJson("/api/wsl/reclaim", { shutdown_wsl: false });
+      const res = await apiRequest("/api/wsl/reclaim", "POST", { shutdown_wsl: false });
       showToast(`Reclaimed ${res.freed_display} · Available: ${res.available_after_display}`);
       fetchStatus();
     } catch (e) {
@@ -248,7 +377,7 @@
   $("btn-wsl-confirm-yes").addEventListener("click", async () => {
     $("wsl-confirm-bar").classList.add("hidden");
     try {
-      const res = await postJson("/api/wsl/reclaim", { shutdown_wsl: true });
+      const res = await apiRequest("/api/wsl/reclaim", "POST", { shutdown_wsl: true });
       showToast(res.wsl_message || `WSL2 shutdown complete. Freed ${res.wsl_freed_display}.`);
       fetchStatus();
     } catch (e) {
@@ -264,13 +393,152 @@
     btn.disabled = true;
     btn.textContent = "Killing…";
     try {
-      const res = await postJson(`/api/ports/${pid}/kill`);
+      const res = await apiRequest(`/api/ports/${pid}/kill`, "POST");
       showToast(res.message || `Killed port :${port}`);
       fetchStatus();
     } catch (e) {
       showToast(e.message);
       btn.disabled = false;
       btn.textContent = `Kill :${port}`;
+    }
+  });
+
+  // Clipboard History controls
+  $("clip-search").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(fetchClipboard, 180);
+  });
+
+  $("btn-clip-clear").addEventListener("click", async () => {
+    try {
+      const res = await apiRequest("/api/clipboard/clear", "POST");
+      showToast(res.message || "Cleared unpinned entries.");
+      fetchClipboard();
+      fetchStatus();
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+
+  $("clip-list").addEventListener("click", async (event) => {
+    const copyBtn = event.target.closest("[data-clip-copy]");
+    if (copyBtn) {
+      const id = copyBtn.getAttribute("data-clip-copy");
+      try {
+        const res = await apiRequest(`/api/clipboard/${id}/copy`, "POST");
+        showToast(res.message || "Copied to clipboard.");
+        fetchClipboard();
+      } catch (e) {
+        showToast(e.message);
+      }
+      return;
+    }
+
+    const pinBtn = event.target.closest("[data-clip-pin]");
+    if (pinBtn) {
+      const id = pinBtn.getAttribute("data-clip-pin");
+      try {
+        const res = await apiRequest(`/api/clipboard/${id}/pin`, "POST");
+        showToast(res.message || "Updated pin.");
+        fetchClipboard();
+      } catch (e) {
+        showToast(e.message);
+      }
+      return;
+    }
+
+    const delBtn = event.target.closest("[data-clip-del]");
+    if (delBtn) {
+      const id = delBtn.getAttribute("data-clip-del");
+      try {
+        const res = await apiRequest(`/api/clipboard/${id}`, "DELETE");
+        showToast(res.message || "Deleted entry.");
+        fetchClipboard();
+        fetchStatus();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+  });
+
+  // Quick Tools: Caffeine
+  document.querySelectorAll("[data-caffeine-min]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const mins = Number(btn.getAttribute("data-caffeine-min"));
+      try {
+        const res = await apiRequest("/api/caffeine", "POST", {
+          enabled: true,
+          duration_minutes: mins,
+        });
+        showToast(res.message || "Caffeine enabled.");
+        renderCaffeine(res.status);
+      } catch (e) {
+        showToast(e.message);
+      }
+    });
+  });
+
+  $("btn-caffeine-off").addEventListener("click", async () => {
+    try {
+      const res = await apiRequest("/api/caffeine", "POST", { enabled: false });
+      showToast(res.message || "Caffeine disabled.");
+      renderCaffeine(res.status);
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+
+  // Quick Tools: Auto-Unplug
+  $("chk-auto-unplug").addEventListener("change", async (event) => {
+    const enabled = event.target.checked;
+    try {
+      const res = await apiRequest("/api/power/auto-unplug", "POST", { enabled });
+      showToast(res.message || "Updated Auto-Unplug rule.");
+      fetchStatus();
+    } catch (e) {
+      showToast(e.message);
+      event.target.checked = !enabled;
+    }
+  });
+
+  // Quick Tools: Screenshot OCR
+  async function runOcrCapture(mode) {
+    const btnFull = $("btn-ocr-full");
+    const btnWin = $("btn-ocr-window");
+    const badge = $("ocr-status-badge");
+    btnFull.disabled = true;
+    btnWin.disabled = true;
+    badge.textContent = "Scanning…";
+    badge.className = "pill-tag active-focus";
+    try {
+      const res = await apiRequest("/api/ocr/capture", "POST", { mode });
+      lastOcrText = res.text || "";
+      $("ocr-preview").textContent = lastOcrText || "(No readable text detected on screen.)";
+      $("ocr-meta").textContent = `${res.char_count || 0} chars · ${res.resolution || "screen"}${res.copied ? " · Copied to clipboard" : ""}`;
+      $("btn-ocr-copy").classList.toggle("hidden", !lastOcrText);
+      badge.textContent = lastOcrText ? "Extracted" : "No Text";
+      badge.className = "pill-tag " + (lastOcrText ? "active-battery" : "");
+      showToast(res.message || "OCR complete.");
+      fetchStatus();
+    } catch (e) {
+      badge.textContent = "Error";
+      badge.className = "pill-tag active-warn";
+      showToast(e.message);
+    } finally {
+      btnFull.disabled = false;
+      btnWin.disabled = false;
+    }
+  }
+
+  $("btn-ocr-full").addEventListener("click", () => runOcrCapture("full"));
+  $("btn-ocr-window").addEventListener("click", () => runOcrCapture("active_window"));
+  $("btn-ocr-copy").addEventListener("click", async () => {
+    if (!lastOcrText) return;
+    try {
+      await navigator.clipboard.writeText(lastOcrText);
+      showToast("Copied OCR text to clipboard.");
+    } catch (_err) {
+      showToast("OCR text was already copied by WinBar.");
     }
   });
 

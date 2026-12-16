@@ -2,8 +2,9 @@
 
 # WinBar
 
-**Ultra-Light Liquid Glass Windows Tray Super-Toolkit**
+**Ultra-Light Liquid Glass Windows Tray Super-Toolkit (v0.2.0)**
 
+[![Version 0.2.0](https://img.shields.io/badge/Version-0.2.0-5ce1ff?style=for-the-badge)](#feature-matrix)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Platform: Windows 11/10](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](https://www.microsoft.com/windows)
 [![UI: Liquid Glass](https://img.shields.io/badge/UI-Liquid%20Glass%20Mica-5ce1ff?style=for-the-badge)](#architecture)
@@ -24,6 +25,11 @@ WinBar brings the crisp utility of macOS menu-bar power tools to Windows — com
 | **Dev Port Killer** | Scans live listening TCP ports, highlights dev ports (`3000`, `5173`, `8000`, `8080`, `5432`, etc.), 1-click process termination with self/system guards | `psutil.net_connections(kind="inet")` | ✅ Phase 1 |
 | **Focus / Battery Mode Toggle** | 1-click switch between High Performance & Power Saver, persisting previous plan GUID for clean restore | Native `powercfg` + JSON state | ✅ Phase 1 |
 | **Native Windows Tray + CLI** | Glossy Liquid Glass tray orb with quick actions, plus `--web-only` and `--status` CLI modes | `pystray` + `Pillow` + `uvicorn` | ✅ Phase 1 |
+| **Smart Clipboard History** | Deduplicated local SQLite clipboard history (`~/.winbar/clipboard.db`), background Win32 poller, instant search, pin/unpin, 1-click copy & clear unpinned | `sqlite3` + Win32 `ctypes` (`CF_UNICODETEXT`) | ✅ Phase 2 |
+| **Instant Screenshot OCR** | 1-click Full Screen or Active Window capture with Windows native WinRT OCR (zero model downloads) & automatic copy to clipboard | `Pillow.ImageGrab` + `Windows.Media.Ocr.OcrEngine` | ✅ Phase 2 |
+| **Caffeine / Keep-Awake Mode** | Prevents sleep & display dimming with timer presets (`15m`, `30m`, `1h`, `∞`), live countdown, and automatic expiry | Win32 `SetThreadExecutionState` | ✅ Phase 2 |
+| **Auto-Unplug Battery Rules** | Background AC watcher that switches to Power Saver when unplugged and restores your previous scheme when plugged back in | `psutil.sensors_battery()` + `powercfg` | ✅ Phase 2 |
+| **Liquid Glass UI v2** | Translucent tabbed HUD (**Overview & Monitor**, **Clipboard History**, **Quick Tools**) with zero-dependency vanilla HTML/CSS/JS | `backdrop-filter: blur(24px)` | ✅ Phase 2 |
 
 ---
 
@@ -31,15 +37,18 @@ WinBar brings the crisp utility of macOS menu-bar power tools to Windows — com
 
 ```mermaid
 flowchart LR
-    Tray["Native Windows Tray\n(pystray + Pillow)"] -->|Opens / Quick Actions| UI["Liquid Glass Popover UI\n(Vanilla HTML/CSS/JS\nbackdrop-filter: blur 24px)"]
+    Tray["Native Windows Tray\n(pystray + Pillow)"] -->|Opens / Quick Actions| UI["Liquid Glass UI v2\n(Overview · Clipboard · Quick Tools)"]
     CLI["CLI Entrypoint\n(winbar / --web-only / --status)"] --> API["Local FastAPI Server\n(127.0.0.1:41920)"]
-    UI -->|Live JSON Poll & POST| API
+    UI -->|Live JSON Poll & REST| API
 
     subgraph Core["WinBar Core Modules (Zero Electron)"]
         API --> MON["monitor.py\nCPU · RAM · Disk · Batt · Net"]
-        API --> WSL["wsl.py\nvmmem Detector · Win32 Trim · wsl --shutdown"]
+        API --> WSL["wsl.py\nvmmem · Win32 Trim · wsl --shutdown"]
         API --> PORTS["ports.py\nTCP Port Scanner · Safe PID Killer"]
-        API --> PWR["power.py\npowercfg Switcher · State Restore"]
+        API --> PWR["power.py\npowercfg · Auto-Unplug Watcher"]
+        API --> CLIP["clipboard.py\nSQLite History · Win32 Poller"]
+        API --> OCR["ocr.py\nImageGrab · Windows WinRT OCR"]
+        API --> CAFF["caffeine.py\nSetThreadExecutionState · Timer"]
     end
 ```
 
@@ -77,7 +86,7 @@ winbar
 | `winbar` | Launches the native Windows system tray icon + starts the local server (`127.0.0.1:41920`) + opens the Liquid Glass UI. |
 | `winbar --web-only` | Starts only the local Liquid Glass web dashboard without a tray icon. |
 | `winbar --no-open` | Starts WinBar silently without auto-opening a browser tab. |
-| `winbar --status` | Prints a crisp one-shot telemetry summary (CPU, RAM, Disk, Battery, Network, WSL2, Power Plan, Dev Ports) and exits with code `0`. |
+| `winbar --status` | Prints a crisp one-shot telemetry summary (CPU, RAM, Disk, Battery, Network, WSL2, Power Plan, Caffeine, Clipboard, Dev Ports) and exits with code `0`. |
 | `python -m winbar --status` | Module-mode equivalent of `winbar --status`. |
 
 ---
@@ -93,18 +102,18 @@ winbar
 - [x] Focus / Battery Mode toggle via `powercfg` with clean previous-plan restore
 - [x] CLI `--status` & `--web-only` modes + automated `pytest` suite
 
-### Phase 2 — Native Popover & Developer Ergonomics
-- [ ] Frameless Win32 / WebView2 anchored tray popover with native Windows 11 Acrylic/Mica blur
-- [ ] Global hotkey (`Win + Shift + B`) to summon/dismiss the Liquid Glass HUD
-- [ ] Clipboard history snippets & quick JSON/JWT formatter tile
-- [ ] Docker Desktop container quick-stop & disk bloat indicator
-- [ ] Start-with-Windows toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
+### Phase 2 — Productivity & Power Tools (Complete — v0.2.0)
+- [x] Smart Clipboard History (`~/.winbar/clipboard.db`) with zero-dep Win32 polling, search, pin/unpin, copy & clear unpinned
+- [x] Instant Screenshot OCR via `Pillow.ImageGrab` + Windows native `Windows.Media.Ocr.OcrEngine` (auto-copies to clipboard)
+- [x] Caffeine / Keep-Awake Mode (`SetThreadExecutionState`) with `15m / 30m / 1h / ∞` presets and automatic expiry timer
+- [x] Auto-Unplug Battery Rules watcher (auto Power Saver on battery, automatic scheme restore on AC reconnect)
+- [x] Liquid Glass UI v2 with sleek translucent tabs (**Overview & Monitor**, **Clipboard History**, **Quick Tools**)
 
 ### Phase 3 — Power User Ecosystem & Packaging
 - [ ] Single-file portable `.exe` and Winget (`winget install winbar`) distribution
+- [ ] Frameless Win32 / WebView2 anchored tray popover with global hotkey (`Win + Shift + B`)
 - [ ] GPU utilization & VRAM telemetry (NVIDIA NVML / Windows Performance Counters)
-- [ ] Custom plugin tiles via lightweight Python entrypoints
-- [ ] Focus Mode automation hooks (Do Not Disturb, mute Slack/Teams, pause OneDrive sync)
+- [ ] Custom plugin tiles & Start-with-Windows registry toggle (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
 
 ---
 

@@ -6,9 +6,12 @@ import json
 import os
 import re
 import subprocess
+import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+
+import psutil
 
 # Standard Windows power scheme GUIDs
 GUID_BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e"
@@ -33,15 +36,26 @@ class PowerManager:
 
     def __init__(self, state_file: Path | None = None) -> None:
         self.state_file = state_file or (Path.home() / ".winbar" / "power_state.json")
+        self._lock = threading.Lock()
         self._state: dict[str, Any] = self._load_state()
+        self._watcher_stop = threading.Event()
+        self._watcher_thread: threading.Thread | None = None
 
     def _load_state(self) -> dict[str, Any]:
+        default_state: dict[str, Any] = {
+            "mode": "normal",
+            "previous_guid": None,
+            "auto_unplug": False,
+            "auto_unplug_triggered": False,
+        }
         try:
             if self.state_file.exists():
-                return json.loads(self.state_file.read_text(encoding="utf-8"))
+                loaded = json.loads(self.state_file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    default_state.update(loaded)
         except Exception:
             pass
-        return {"mode": "normal", "previous_guid": None}
+        return default_state
 
     def _save_state(self) -> None:
         try:
@@ -128,17 +142,118 @@ class PowerManager:
         res = self._run_powercfg(["/setactive", guid])
         return bool(res is not None and res.returncode == 0)
 
+    @staticmethod
+    def _read_power_plugged() -> bool | None:
+        try:
+            batt = psutil.sensors_battery()
+            return None if batt is None else bool(batt.power_plugged)
+        except Exception:
+            return None
+
     def get_status(self) -> dict[str, Any]:
         """Return current active power plan, available schemes, and Focus/Battery mode state."""
         active = self.get_active_scheme()
         schemes = self.list_schemes()
+        plugged = self._read_power_plugged()
         return {
             "supported": os.name == "nt" and active is not None,
             "mode": self._state.get("mode", "normal"),
             "previous_guid": self._state.get("previous_guid"),
+            "auto_unplug": bool(self._state.get("auto_unplug", False)),
+            "auto_unplug_triggered": bool(self._state.get("auto_unplug_triggered", False)),
+            "power_plugged": plugged,
             "active_scheme": asdict(active) if active else None,
             "schemes": [asdict(s) for s in schemes],
         }
+
+    def get_auto_unplug_status(self) -> dict[str, Any]:
+        """Return Auto-Unplug rule configuration and live AC status."""
+        return {
+            "enabled": bool(self._state.get("auto_unplug", False)),
+            "triggered": bool(self._state.get("auto_unplug_triggered", False)),
+            "power_plugged": self._read_power_plugged(),
+            "watcher_running": self._watcher_thread is not None and self._watcher_thread.is_alive(),
+        }
+
+    def set_auto_unplug(self, enabled: bool) -> dict[str, Any]:
+        """Enable or disable the Auto-Unplug Power Saver rule."""
+        with self._lock:
+            self._state["auto_unplug"] = bool(enabled)
+            if not enabled:
+                self._state["auto_unplug_triggered"] = False
+            self._save_state()
+
+        if enabled:
+            self.check_battery_rule()
+
+        return {
+            "ok": True,
+            "enabled": bool(enabled),
+            "message": (
+                "Auto-Unplug rule enabled (auto Power Saver on battery)."
+                if enabled
+                else "Auto-Unplug rule disabled."
+            ),
+            "auto_unplug": self.get_auto_unplug_status(),
+            "status": self.get_status(),
+        }
+
+    def check_battery_rule(self, power_plugged: bool | None = None) -> dict[str, Any] | None:
+        """Evaluate the Auto-Unplug rule once against current AC/battery state."""
+        if not self._state.get("auto_unplug", False):
+            return None
+
+        plugged = self._read_power_plugged() if power_plugged is None else power_plugged
+        if plugged is None:
+            return None
+
+        current_mode = self._state.get("mode", "normal")
+        triggered = bool(self._state.get("auto_unplug_triggered", False))
+
+        if plugged is False and current_mode != "battery":
+            res = self.toggle_mode("battery")
+            if res.get("ok"):
+                with self._lock:
+                    self._state["auto_unplug_triggered"] = True
+                    self._save_state()
+            return res
+
+        if plugged is True and triggered:
+            res = self.toggle_mode("normal")
+            with self._lock:
+                self._state["auto_unplug_triggered"] = False
+                self._save_state()
+            return res
+
+        return None
+
+    def _watcher_loop(self, poll_interval: float) -> None:
+        while not self._watcher_stop.is_set():
+            try:
+                self.check_battery_rule()
+            except Exception:
+                pass
+            self._watcher_stop.wait(poll_interval)
+
+    def start_auto_unplug_watcher(self, poll_interval: float = 5.0) -> None:
+        """Start the background daemon thread monitoring battery AC transitions."""
+        if self._watcher_thread is not None and self._watcher_thread.is_alive():
+            return
+        self._watcher_stop.clear()
+        self._watcher_thread = threading.Thread(
+            target=self._watcher_loop,
+            args=(poll_interval,),
+            name="winbar-auto-unplug-watcher",
+            daemon=True,
+        )
+        self._watcher_thread.start()
+
+    def stop_auto_unplug_watcher(self) -> None:
+        """Stop the background Auto-Unplug watcher thread."""
+        self._watcher_stop.set()
+        if self._watcher_thread is not None and self._watcher_thread.is_alive():
+            self._watcher_thread.join(timeout=1.5)
+        self._watcher_thread = None
 
     def toggle_mode(self, mode: str) -> dict[str, Any]:
         """Toggle 'focus' (High Performance) or 'battery' (Power Saver), or restore previous plan.

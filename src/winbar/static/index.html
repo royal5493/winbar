@@ -21,11 +21,12 @@
           <span class="brand-bar"></span>
         </div>
         <div>
-          <h1>WinBar <span class="badge-ver" id="app-version">v0.1.0</span></h1>
+          <h1>WinBar <span class="badge-ver" id="app-version">v0.2.0</span></h1>
           <p class="subtitle" id="host-info">Connecting to local telemetry…</p>
         </div>
       </div>
       <div class="header-actions">
+        <span class="pill-tag hidden" id="header-caffeine-pill">☕ Awake</span>
         <span class="live-pill">
           <span class="pulse-dot"></span>
           <span id="live-status">Live</span>
@@ -36,170 +37,294 @@
       </div>
     </header>
 
-    <!-- 1. Live System Mini-Monitor -->
-    <section class="glass-card" aria-labelledby="sec-telemetry">
-      <div class="card-head">
-        <h2 id="sec-telemetry">Live System Telemetry</h2>
-        <span class="meta-text" id="uptime-text">Uptime —</span>
-      </div>
+    <!-- Liquid Glass Navigation Tabs -->
+    <nav class="glass-tabs" role="tablist" aria-label="WinBar sections">
+      <button class="tab-btn is-active" role="tab" aria-selected="true" data-tab="overview" id="tab-overview">
+        <span>📊</span> Overview &amp; Monitor
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="clipboard" id="tab-clipboard">
+        <span>📋</span> Clipboard History <span class="tab-count" id="tab-clip-count">0</span>
+      </button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="tools" id="tab-tools">
+        <span>⚡</span> Quick Tools
+      </button>
+    </nav>
 
-      <div class="telemetry-grid">
-        <article class="metric-tile">
-          <div class="metric-top">
-            <span class="metric-label">CPU</span>
-            <span class="metric-value" id="cpu-pct">--%</span>
-          </div>
-          <div class="progress-track"><div class="progress-fill cpu-fill" id="cpu-bar"></div></div>
-          <span class="metric-sub" id="cpu-sub">-- cores</span>
-        </article>
-
-        <article class="metric-tile">
-          <div class="metric-top">
-            <span class="metric-label">Memory</span>
-            <span class="metric-value" id="ram-pct">--%</span>
-          </div>
-          <div class="progress-track"><div class="progress-fill ram-fill" id="ram-bar"></div></div>
-          <span class="metric-sub" id="ram-sub">-- / --</span>
-        </article>
-
-        <article class="metric-tile">
-          <div class="metric-top">
-            <span class="metric-label">Disk</span>
-            <span class="metric-value" id="disk-pct">--%</span>
-          </div>
-          <div class="progress-track"><div class="progress-fill disk-fill" id="disk-bar"></div></div>
-          <span class="metric-sub" id="disk-sub">-- / --</span>
-        </article>
-
-        <article class="metric-tile">
-          <div class="metric-top">
-            <span class="metric-label">Battery</span>
-            <span class="metric-value" id="batt-pct">--</span>
-          </div>
-          <div class="progress-track"><div class="progress-fill batt-fill" id="batt-bar"></div></div>
-          <span class="metric-sub" id="batt-sub">Checking…</span>
-        </article>
-
-        <article class="metric-tile net-tile">
-          <div class="metric-top">
-            <span class="metric-label">Network</span>
-            <span class="net-live-tag">LIVE I/O</span>
-          </div>
-          <div class="net-speeds">
-            <div class="net-row">
-              <span class="net-arrow down">↓</span>
-              <span class="net-val" id="net-down">0 B/s</span>
-            </div>
-            <div class="net-row">
-              <span class="net-arrow up">↑</span>
-              <span class="net-val" id="net-up">0 B/s</span>
-            </div>
-          </div>
-        </article>
-      </div>
-
-      <!-- Mini Live Sparkline -->
-      <div class="sparkline-wrap">
-        <div class="spark-legend">
-          <span><i class="dot cpu-dot"></i>CPU Trend</span>
-          <span><i class="dot ram-dot"></i>RAM Trend</span>
-        </div>
-        <svg id="sparkline-svg" viewBox="0 0 400 54" preserveAspectRatio="none" aria-label="CPU and RAM sparkline">
-          <polyline id="cpu-line" fill="none" stroke="#5ce1ff" stroke-width="2" points="" />
-          <polyline id="ram-line" fill="none" stroke="#a78bfa" stroke-width="2" points="" />
-        </svg>
-      </div>
-    </section>
-
-    <!-- 2. Two-Column Controls: Focus/Battery Mode + WSL2 RAM Reclaimer -->
-    <div class="two-col">
-      <!-- Focus / Battery Mode -->
-      <section class="glass-card" aria-labelledby="sec-power">
+    <!-- TAB 1: OVERVIEW / MONITOR -->
+    <div class="tab-panel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
+      <!-- 1. Live System Mini-Monitor -->
+      <section class="glass-card" aria-labelledby="sec-telemetry">
         <div class="card-head">
-          <h2 id="sec-power">Focus &amp; Battery Mode</h2>
-          <span class="pill-tag" id="power-mode-badge">Normal</span>
+          <h2 id="sec-telemetry">Live System Telemetry</h2>
+          <span class="meta-text" id="uptime-text">Uptime —</span>
         </div>
-        <p class="card-desc">
-          Active plan: <strong id="power-plan-name">Detecting…</strong>
-        </p>
-        <div class="mode-buttons">
-          <button class="glass-btn mode-btn" id="btn-focus" data-mode="focus">
-            <span class="btn-icon">⚡</span>
-            <span>
-              <strong>Focus Mode</strong>
-              <small>High Performance</small>
-            </span>
-          </button>
-          <button class="glass-btn mode-btn" id="btn-battery" data-mode="battery">
-            <span class="btn-icon">🔋</span>
-            <span>
-              <strong>Battery Mode</strong>
-              <small>Power Saver</small>
-            </span>
-          </button>
+
+        <div class="telemetry-grid">
+          <article class="metric-tile">
+            <div class="metric-top">
+              <span class="metric-label">CPU</span>
+              <span class="metric-value" id="cpu-pct">--%</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill cpu-fill" id="cpu-bar"></div></div>
+            <span class="metric-sub" id="cpu-sub">-- cores</span>
+          </article>
+
+          <article class="metric-tile">
+            <div class="metric-top">
+              <span class="metric-label">Memory</span>
+              <span class="metric-value" id="ram-pct">--%</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill ram-fill" id="ram-bar"></div></div>
+            <span class="metric-sub" id="ram-sub">-- / --</span>
+          </article>
+
+          <article class="metric-tile">
+            <div class="metric-top">
+              <span class="metric-label">Disk</span>
+              <span class="metric-value" id="disk-pct">--%</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill disk-fill" id="disk-bar"></div></div>
+            <span class="metric-sub" id="disk-sub">-- / --</span>
+          </article>
+
+          <article class="metric-tile">
+            <div class="metric-top">
+              <span class="metric-label">Battery</span>
+              <span class="metric-value" id="batt-pct">--</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill batt-fill" id="batt-bar"></div></div>
+            <span class="metric-sub" id="batt-sub">Checking…</span>
+          </article>
+
+          <article class="metric-tile net-tile">
+            <div class="metric-top">
+              <span class="metric-label">Network</span>
+              <span class="net-live-tag">LIVE I/O</span>
+            </div>
+            <div class="net-speeds">
+              <div class="net-row">
+                <span class="net-arrow down">↓</span>
+                <span class="net-val" id="net-down">0 B/s</span>
+              </div>
+              <div class="net-row">
+                <span class="net-arrow up">↑</span>
+                <span class="net-val" id="net-up">0 B/s</span>
+              </div>
+            </div>
+          </article>
         </div>
-        <button class="glass-btn subtle-btn full-width" id="btn-restore-power">
-          Restore Previous / Balanced Plan
-        </button>
+
+        <!-- Mini Live Sparkline -->
+        <div class="sparkline-wrap">
+          <div class="spark-legend">
+            <span><i class="dot cpu-dot"></i>CPU Trend</span>
+            <span><i class="dot ram-dot"></i>RAM Trend</span>
+          </div>
+          <svg id="sparkline-svg" viewBox="0 0 400 54" preserveAspectRatio="none" aria-label="CPU and RAM sparkline">
+            <polyline id="cpu-line" fill="none" stroke="#5ce1ff" stroke-width="2" points="" />
+            <polyline id="ram-line" fill="none" stroke="#a78bfa" stroke-width="2" points="" />
+          </svg>
+        </div>
       </section>
 
-      <!-- WSL2 & Standby RAM Reclaimer -->
-      <section class="glass-card" aria-labelledby="sec-wsl">
+      <!-- 2. Two-Column Controls: Focus/Battery Mode + WSL2 RAM Reclaimer -->
+      <div class="two-col">
+        <!-- Focus / Battery Mode -->
+        <section class="glass-card" aria-labelledby="sec-power">
+          <div class="card-head">
+            <h2 id="sec-power">Focus &amp; Battery Mode</h2>
+            <span class="pill-tag" id="power-mode-badge">Normal</span>
+          </div>
+          <p class="card-desc">
+            Active plan: <strong id="power-plan-name">Detecting…</strong>
+          </p>
+          <div class="mode-buttons">
+            <button class="glass-btn mode-btn" id="btn-focus" data-mode="focus">
+              <span class="btn-icon">⚡</span>
+              <span>
+                <strong>Focus Mode</strong>
+                <small>High Performance</small>
+              </span>
+            </button>
+            <button class="glass-btn mode-btn" id="btn-battery" data-mode="battery">
+              <span class="btn-icon">🔋</span>
+              <span>
+                <strong>Battery Mode</strong>
+                <small>Power Saver</small>
+              </span>
+            </button>
+          </div>
+          <button class="glass-btn subtle-btn full-width" id="btn-restore-power">
+            Restore Previous / Balanced Plan
+          </button>
+        </section>
+
+        <!-- WSL2 & Standby RAM Reclaimer -->
+        <section class="glass-card" aria-labelledby="sec-wsl">
+          <div class="card-head">
+            <h2 id="sec-wsl">WSL2 &amp; RAM Reclaimer</h2>
+            <span class="pill-tag" id="wsl-badge">Idle</span>
+          </div>
+          <div class="wsl-stats">
+            <div class="stat-box">
+              <span class="stat-k">vmmem / WSL2</span>
+              <strong class="stat-v" id="wsl-mem">0 B</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-k">System Available</span>
+              <strong class="stat-v" id="sys-avail">--</strong>
+            </div>
+          </div>
+          <p class="meta-text" id="wsl-distros">No active WSL2 distros detected.</p>
+          <div class="action-row">
+            <button class="glass-btn primary-btn" id="btn-trim-ram">
+              ✨ Trim Standby RAM
+            </button>
+            <button class="glass-btn danger-btn" id="btn-wsl-shutdown">
+              ⏻ Shutdown WSL2
+            </button>
+          </div>
+          <div class="confirm-bar hidden" id="wsl-confirm-bar">
+            <span>Shut down all WSL2 / Docker VMs?</span>
+            <div class="confirm-actions">
+              <button class="glass-btn danger-btn sm" id="btn-wsl-confirm-yes">Confirm</button>
+              <button class="glass-btn subtle-btn sm" id="btn-wsl-confirm-no">Cancel</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 3. Dev Port Killer -->
+      <section class="glass-card" aria-labelledby="sec-ports">
         <div class="card-head">
-          <h2 id="sec-wsl">WSL2 &amp; RAM Reclaimer</h2>
-          <span class="pill-tag" id="wsl-badge">Idle</span>
-        </div>
-        <div class="wsl-stats">
-          <div class="stat-box">
-            <span class="stat-k">vmmem / WSL2</span>
-            <strong class="stat-v" id="wsl-mem">0 B</strong>
+          <div>
+            <h2 id="sec-ports">Dev Port Killer</h2>
+            <span class="meta-text" id="ports-summary">Scanning listening TCP ports…</span>
           </div>
-          <div class="stat-box">
-            <span class="stat-k">System Available</span>
-            <strong class="stat-v" id="sys-avail">--</strong>
+          <div class="port-controls">
+            <label class="toggle-chip">
+              <input type="checkbox" id="chk-all-ports" />
+              <span>Show all ports</span>
+            </label>
           </div>
         </div>
-        <p class="meta-text" id="wsl-distros">No active WSL2 distros detected.</p>
-        <div class="action-row">
-          <button class="glass-btn primary-btn" id="btn-trim-ram">
-            ✨ Trim Standby RAM
-          </button>
-          <button class="glass-btn danger-btn" id="btn-wsl-shutdown">
-            ⏻ Shutdown WSL2
-          </button>
-        </div>
-        <div class="confirm-bar hidden" id="wsl-confirm-bar">
-          <span>Shut down all WSL2 / Docker VMs?</span>
-          <div class="confirm-actions">
-            <button class="glass-btn danger-btn sm" id="btn-wsl-confirm-yes">Confirm</button>
-            <button class="glass-btn subtle-btn sm" id="btn-wsl-confirm-no">Cancel</button>
-          </div>
+
+        <div class="ports-list" id="ports-list">
+          <div class="empty-state">Scanning active ports…</div>
         </div>
       </section>
     </div>
 
-    <!-- 3. Dev Port Killer -->
-    <section class="glass-card" aria-labelledby="sec-ports">
-      <div class="card-head">
-        <div>
-          <h2 id="sec-ports">Dev Port Killer</h2>
-          <span class="meta-text" id="ports-summary">Scanning listening TCP ports…</span>
+    <!-- TAB 2: SMART CLIPBOARD HISTORY -->
+    <div class="tab-panel hidden" id="panel-clipboard" role="tabpanel" aria-labelledby="tab-clipboard">
+      <section class="glass-card" aria-labelledby="sec-clipboard">
+        <div class="card-head">
+          <div>
+            <h2 id="sec-clipboard">Smart Clipboard History</h2>
+            <span class="meta-text" id="clip-summary">Local SQLite history · Deduplicated &amp; searchable</span>
+          </div>
+          <button class="glass-btn danger-btn sm" id="btn-clip-clear">
+            Clear Unpinned
+          </button>
         </div>
-        <div class="port-controls">
-          <label class="toggle-chip">
-            <input type="checkbox" id="chk-all-ports" />
-            <span>Show all ports</span>
-          </label>
+
+        <div class="search-bar-wrap">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            type="search"
+            id="clip-search"
+            class="glass-input"
+            placeholder="Search copied text, code snippets, commands…"
+            autocomplete="off"
+          />
         </div>
+
+        <div class="clip-list" id="clip-list">
+          <div class="empty-state">No clipboard history yet. Copy text anywhere on Windows to capture it.</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 3: QUICK TOOLS (CAFFEINE, OCR, AUTO-UNPLUG) -->
+    <div class="tab-panel hidden" id="panel-tools" role="tabpanel" aria-labelledby="tab-tools">
+      <div class="two-col">
+        <!-- Caffeine / Keep-Awake -->
+        <section class="glass-card" aria-labelledby="sec-caffeine">
+          <div class="card-head">
+            <h2 id="sec-caffeine">Caffeine · Keep Awake</h2>
+            <span class="pill-tag" id="caffeine-badge">Off</span>
+          </div>
+          <p class="card-desc">
+            Prevents Windows sleep &amp; display dimming via Win32 <code>SetThreadExecutionState</code>.
+          </p>
+          <div class="caffeine-timer-display">
+            <span class="stat-k">Status / Remaining</span>
+            <strong class="caffeine-countdown" id="caffeine-remaining">Off</strong>
+          </div>
+          <div class="pill-group" role="group" aria-label="Caffeine duration presets">
+            <button class="glass-btn pill-btn" data-caffeine-min="15">15m</button>
+            <button class="glass-btn pill-btn" data-caffeine-min="30">30m</button>
+            <button class="glass-btn pill-btn" data-caffeine-min="60">1h</button>
+            <button class="glass-btn pill-btn" data-caffeine-min="0">∞</button>
+          </div>
+          <button class="glass-btn subtle-btn full-width" id="btn-caffeine-off">
+            Turn Off Caffeine
+          </button>
+        </section>
+
+        <!-- Auto-Unplug Battery Rule -->
+        <section class="glass-card" aria-labelledby="sec-autounplug">
+          <div class="card-head">
+            <h2 id="sec-autounplug">Auto-Unplug Battery Rule</h2>
+            <span class="pill-tag" id="autounplug-badge">Disabled</span>
+          </div>
+          <p class="card-desc">
+            Automatically switches to <strong>Power Saver</strong> when AC power is unplugged, and restores your previous plan when plugged back in.
+          </p>
+          <div class="switch-row">
+            <div>
+              <strong>Enable Auto-Unplug Watcher</strong>
+              <p class="meta-text" id="autounplug-ac-state">AC status: checking…</p>
+            </div>
+            <label class="glass-switch" aria-label="Toggle Auto-Unplug rule">
+              <input type="checkbox" id="chk-auto-unplug" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </section>
       </div>
 
-      <div class="ports-list" id="ports-list">
-        <div class="empty-state">Scanning active ports…</div>
-      </div>
-    </section>
+      <!-- Instant Screenshot OCR -->
+      <section class="glass-card" aria-labelledby="sec-ocr">
+        <div class="card-head">
+          <div>
+            <h2 id="sec-ocr">Instant Screenshot OCR</h2>
+            <span class="meta-text">Windows Native WinRT OcrEngine · Zero model downloads · Auto-copies to clipboard</span>
+          </div>
+          <span class="pill-tag" id="ocr-status-badge">Ready</span>
+        </div>
+
+        <div class="action-row">
+          <button class="glass-btn primary-btn" id="btn-ocr-full">
+            📸 1-Click Full Screen OCR
+          </button>
+          <button class="glass-btn" id="btn-ocr-window">
+            🪟 Active Window OCR
+          </button>
+        </div>
+
+        <div class="ocr-output-wrap">
+          <div class="ocr-output-head">
+            <span class="meta-text" id="ocr-meta">Extracted text will appear here</span>
+            <button class="glass-btn subtle-btn sm hidden" id="btn-ocr-copy">Copy Text</button>
+          </div>
+          <pre class="ocr-preview" id="ocr-preview">Click a capture button above to extract text from your screen.</pre>
+        </div>
+      </section>
+    </div>
 
     <footer class="glass-footer">
-      <span>WinBar · Ultra-Light Liquid Glass Windows Toolkit</span>
+      <span>WinBar v0.2.0 · Ultra-Light Liquid Glass Windows Toolkit</span>
       <span>127.0.0.1 local-only · Zero Electron bloat</span>
     </footer>
   </main>
