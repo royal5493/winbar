@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "winbar"
+version = "0.1.0"
+description = "Ultra-Light Liquid Glass Windows Tray Super-Toolkit — live telemetry, WSL2 RAM reclaimer, dev port killer, and focus/battery power switcher."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+authors = [
+    { name = "WinBar Contributors" }
+]
+keywords = ["windows", "tray", "system-monitor", "wsl2", "dev-tools", "liquid-glass", "psutil"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: System :: Monitoring",
+    "Topic :: Utilities",
+]
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "psutil>=6.1.0",
+    "pystray>=0.19.5",
+    "pillow>=11.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "httpx>=0.27.0",
+]
+
+[project.scripts]
+winbar = "winbar.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/winbar"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

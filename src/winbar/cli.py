@@ -1,0 +1,163 @@
+"""CLI entrypoint for WinBar (`winbar`, `winbar --web-only`, `winbar --status`)."""
+
+from __future__ import annotations
+
+import argparse
+import threading
+import time
+import webbrowser
+from typing import Sequence
+
+import uvicorn
+
+from winbar import __version__
+from winbar.monitor import SystemMonitor
+from winbar.ports import scan_listening_ports
+from winbar.power import PowerManager
+from winbar.server import create_app
+from winbar.wsl import get_wsl_and_standby_status
+
+
+def print_status_summary() -> int:
+    """Print a crisp, human-readable system telemetry snapshot to stdout."""
+    monitor = SystemMonitor()
+    # Brief 120ms sample for an accurate one-shot CPU & network delta
+    time.sleep(0.12)
+    snap = monitor.snapshot(cpu_interval=None)
+    wsl = get_wsl_and_standby_status()
+    power = PowerManager().get_status()
+    dev_ports = scan_listening_ports(include_all=False)
+
+    cpu = snap["cpu"]
+    mem = snap["memory"]
+    disk = snap["disk"]
+    batt = snap["battery"]
+    net = snap["network"]
+
+    batt_str = (
+        f"{batt['percent']}% ({batt['status']})"
+        if batt["present"]
+        else batt["status"]
+    )
+    active_plan = (
+        power["active_scheme"]["name"]
+        if power.get("active_scheme")
+        else "Unavailable"
+    )
+    wsl_str = (
+        f"Running ({wsl['wsl_total_display']})"
+        if wsl["wsl_running"]
+        else "Idle (0 B)"
+    )
+
+    lines = [
+        f"WinBar v{__version__}  |  {snap['hostname']} ({snap['os']})",
+        "-" * 58,
+        f"  CPU      : {cpu['percent']:>5.1f}%  ({cpu['cores_physical']}P/{cpu['cores_logical']}L cores)",
+        f"  RAM      : {mem['percent']:>5.1f}%  ({mem['used_display']} / {mem['total_display']} | Avail {mem['available_display']})",
+        f"  Disk     : {disk['percent']:>5.1f}%  ({disk['used_display']} / {disk['total_display']} on {disk['mount']})",
+        f"  Battery  : {batt_str}",
+        f"  Network  : Down {net['download_display']}  |  Up {net['upload_display']}",
+        f"  WSL2     : {wsl_str}",
+        f"  Power    : {active_plan}  [Mode: {power.get('mode', 'normal').title()}]",
+        f"  DevPorts : {len(dev_ports)} active"
+        + (
+            " -> " + ", ".join(f":{p['port']} ({p['process_name']})" for p in dev_ports[:6])
+            if dev_ports
+            else " (none detected)"
+        ),
+        "-" * 58,
+    ]
+    print("\n".join(lines))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="winbar",
+        description="WinBar — Ultra-Light Liquid Glass Windows Tray Super-Toolkit.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"winbar {__version__}",
+    )
+    parser.add_argument(
+        "--status",
+        action="store_true",
+        help="Print a crisp live system & dev-port status summary and exit.",
+    )
+    parser.add_argument(
+        "--web-only",
+        action="store_true",
+        help="Launch only the local Liquid Glass web dashboard without the system tray icon.",
+    )
+    parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Do not automatically open the Liquid Glass dashboard in the default browser.",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Host interface to bind the local dashboard server (default: 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=41920,
+        help="Port for the local dashboard server (default: 41920).",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.status:
+        return print_status_summary()
+
+    url = f"http://{args.host}:{args.port}"
+    monitor = SystemMonitor()
+    power_manager = PowerManager()
+    app = create_app(monitor=monitor, power_manager=power_manager)
+
+    config = uvicorn.Config(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level="warning",
+    )
+    server = uvicorn.Server(config)
+
+    if args.web_only:
+        print(f"WinBar Liquid Glass Dashboard running at {url} (Ctrl+C to stop)")
+        if not args.no_open:
+            threading.Timer(0.6, webbrowser.open, args=(url,)).start()
+        server.run()
+        return 0
+
+    # Launch Uvicorn in background thread and run native Windows tray icon on main thread
+    server_thread = threading.Thread(target=server.run, daemon=True)
+    server_thread.start()
+
+    print(f"WinBar tray active  |  Liquid Glass UI: {url}")
+    if not args.no_open:
+        threading.Timer(0.7, webbrowser.open, args=(url,)).start()
+
+    from winbar.tray import WinBarTray
+
+    def _stop_server() -> None:
+        server.should_exit = True
+
+    tray = WinBarTray(
+        dashboard_url=url,
+        power_manager=power_manager,
+        on_quit=_stop_server,
+    )
+    try:
+        tray.run()
+    except KeyboardInterrupt:
+        _stop_server()
+    return 0

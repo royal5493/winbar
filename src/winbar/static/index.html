@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WinBar — Liquid Glass Toolkit</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <main class="glass-shell">
+    <!-- Top Bar -->
+    <header class="glass-header">
+      <div class="brand">
+        <div class="brand-orb" aria-hidden="true">
+          <span class="brand-bar"></span>
+        </div>
+        <div>
+          <h1>WinBar <span class="badge-ver" id="app-version">v0.1.0</span></h1>
+          <p class="subtitle" id="host-info">Connecting to local telemetry…</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="live-pill">
+          <span class="pulse-dot"></span>
+          <span id="live-status">Live</span>
+        </span>
+        <button class="glass-btn icon-btn" id="btn-refresh" title="Refresh now" aria-label="Refresh">
+          ↻
+        </button>
+      </div>
+    </header>
+
+    <!-- 1. Live System Mini-Monitor -->
+    <section class="glass-card" aria-labelledby="sec-telemetry">
+      <div class="card-head">
+        <h2 id="sec-telemetry">Live System Telemetry</h2>
+        <span class="meta-text" id="uptime-text">Uptime —</span>
+      </div>
+
+      <div class="telemetry-grid">
+        <article class="metric-tile">
+          <div class="metric-top">
+            <span class="metric-label">CPU</span>
+            <span class="metric-value" id="cpu-pct">--%</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill cpu-fill" id="cpu-bar"></div></div>
+          <span class="metric-sub" id="cpu-sub">-- cores</span>
+        </article>
+
+        <article class="metric-tile">
+          <div class="metric-top">
+            <span class="metric-label">Memory</span>
+            <span class="metric-value" id="ram-pct">--%</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill ram-fill" id="ram-bar"></div></div>
+          <span class="metric-sub" id="ram-sub">-- / --</span>
+        </article>
+
+        <article class="metric-tile">
+          <div class="metric-top">
+            <span class="metric-label">Disk</span>
+            <span class="metric-value" id="disk-pct">--%</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill disk-fill" id="disk-bar"></div></div>
+          <span class="metric-sub" id="disk-sub">-- / --</span>
+        </article>
+
+        <article class="metric-tile">
+          <div class="metric-top">
+            <span class="metric-label">Battery</span>
+            <span class="metric-value" id="batt-pct">--</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill batt-fill" id="batt-bar"></div></div>
+          <span class="metric-sub" id="batt-sub">Checking…</span>
+        </article>
+
+        <article class="metric-tile net-tile">
+          <div class="metric-top">
+            <span class="metric-label">Network</span>
+            <span class="net-live-tag">LIVE I/O</span>
+          </div>
+          <div class="net-speeds">
+            <div class="net-row">
+              <span class="net-arrow down">↓</span>
+              <span class="net-val" id="net-down">0 B/s</span>
+            </div>
+            <div class="net-row">
+              <span class="net-arrow up">↑</span>
+              <span class="net-val" id="net-up">0 B/s</span>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Mini Live Sparkline -->
+      <div class="sparkline-wrap">
+        <div class="spark-legend">
+          <span><i class="dot cpu-dot"></i>CPU Trend</span>
+          <span><i class="dot ram-dot"></i>RAM Trend</span>
+        </div>
+        <svg id="sparkline-svg" viewBox="0 0 400 54" preserveAspectRatio="none" aria-label="CPU and RAM sparkline">
+          <polyline id="cpu-line" fill="none" stroke="#5ce1ff" stroke-width="2" points="" />
+          <polyline id="ram-line" fill="none" stroke="#a78bfa" stroke-width="2" points="" />
+        </svg>
+      </div>
+    </section>
+
+    <!-- 2. Two-Column Controls: Focus/Battery Mode + WSL2 RAM Reclaimer -->
+    <div class="two-col">
+      <!-- Focus / Battery Mode -->
+      <section class="glass-card" aria-labelledby="sec-power">
+        <div class="card-head">
+          <h2 id="sec-power">Focus &amp; Battery Mode</h2>
+          <span class="pill-tag" id="power-mode-badge">Normal</span>
+        </div>
+        <p class="card-desc">
+          Active plan: <strong id="power-plan-name">Detecting…</strong>
+        </p>
+        <div class="mode-buttons">
+          <button class="glass-btn mode-btn" id="btn-focus" data-mode="focus">
+            <span class="btn-icon">⚡</span>
+            <span>
+              <strong>Focus Mode</strong>
+              <small>High Performance</small>
+            </span>
+          </button>
+          <button class="glass-btn mode-btn" id="btn-battery" data-mode="battery">
+            <span class="btn-icon">🔋</span>
+            <span>
+              <strong>Battery Mode</strong>
+              <small>Power Saver</small>
+            </span>
+          </button>
+        </div>
+        <button class="glass-btn subtle-btn full-width" id="btn-restore-power">
+          Restore Previous / Balanced Plan
+        </button>
+      </section>
+
+      <!-- WSL2 & Standby RAM Reclaimer -->
+      <section class="glass-card" aria-labelledby="sec-wsl">
+        <div class="card-head">
+          <h2 id="sec-wsl">WSL2 &amp; RAM Reclaimer</h2>
+          <span class="pill-tag" id="wsl-badge">Idle</span>
+        </div>
+        <div class="wsl-stats">
+          <div class="stat-box">
+            <span class="stat-k">vmmem / WSL2</span>
+            <strong class="stat-v" id="wsl-mem">0 B</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-k">System Available</span>
+            <strong class="stat-v" id="sys-avail">--</strong>
+          </div>
+        </div>
+        <p class="meta-text" id="wsl-distros">No active WSL2 distros detected.</p>
+        <div class="action-row">
+          <button class="glass-btn primary-btn" id="btn-trim-ram">
+            ✨ Trim Standby RAM
+          </button>
+          <button class="glass-btn danger-btn" id="btn-wsl-shutdown">
+            ⏻ Shutdown WSL2
+          </button>
+        </div>
+        <div class="confirm-bar hidden" id="wsl-confirm-bar">
+          <span>Shut down all WSL2 / Docker VMs?</span>
+          <div class="confirm-actions">
+            <button class="glass-btn danger-btn sm" id="btn-wsl-confirm-yes">Confirm</button>
+            <button class="glass-btn subtle-btn sm" id="btn-wsl-confirm-no">Cancel</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 3. Dev Port Killer -->
+    <section class="glass-card" aria-labelledby="sec-ports">
+      <div class="card-head">
+        <div>
+          <h2 id="sec-ports">Dev Port Killer</h2>
+          <span class="meta-text" id="ports-summary">Scanning listening TCP ports…</span>
+        </div>
+        <div class="port-controls">
+          <label class="toggle-chip">
+            <input type="checkbox" id="chk-all-ports" />
+            <span>Show all ports</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="ports-list" id="ports-list">
+        <div class="empty-state">Scanning active ports…</div>
+      </div>
+    </section>
+
+    <footer class="glass-footer">
+      <span>WinBar · Ultra-Light Liquid Glass Windows Toolkit</span>
+      <span>127.0.0.1 local-only · Zero Electron bloat</span>
+    </footer>
+  </main>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
