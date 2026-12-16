@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -129,11 +131,17 @@ class ClipboardManager:
         self._last_seen: str | None = None
         self._init_db()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path), timeout=5.0)
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=5000")
+            yield conn
+        finally:
+            conn.close()
 
     def _init_db(self) -> None:
         with self._lock:
@@ -224,15 +232,16 @@ class ClipboardManager:
         with self._lock:
             with self._connect() as conn:
                 if q:
+                    escaped = q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
                     rows = conn.execute(
                         """
                         SELECT id, content, char_count, pinned, created_at
                         FROM clipboard_entries
-                        WHERE LOWER(content) LIKE ?
+                        WHERE LOWER(content) LIKE ? ESCAPE '\\'
                         ORDER BY pinned DESC, created_at DESC
                         LIMIT ?
                         """,
-                        (f"%{q.lower()}%", limit),
+                        (f"%{escaped}%", limit),
                     ).fetchall()
                 else:
                     rows = conn.execute(
@@ -261,7 +270,8 @@ class ClipboardManager:
         entry = self.get_entry(entry_id)
         if entry is None:
             return {"ok": False, "message": f"Clipboard entry {entry_id} not found."}
-        self._last_seen = entry["content"]
+        with self._lock:
+            self._last_seen = entry["content"]
         copied = copy_to_clipboard(entry["content"])
         updated = self.add_entry(entry["content"], pinned=entry["pinned"])
         return {
@@ -335,9 +345,10 @@ class ClipboardManager:
         text = read_clipboard_text()
         if not text or not text.strip():
             return None
-        if text == self._last_seen:
-            return None
-        self._last_seen = text
+        with self._lock:
+            if text == self._last_seen:
+                return None
+            self._last_seen = text
         return self.add_entry(text)
 
     def _poll_loop(self) -> None:

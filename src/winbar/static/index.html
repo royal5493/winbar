@@ -17,8 +17,14 @@
     <!-- Top Bar -->
     <header class="glass-header">
       <div class="brand">
-        <div class="brand-orb" aria-hidden="true">
-          <span class="brand-bar"></span>
+        <div class="brand-orb">
+          <img
+            src="/static/logo.jpg"
+            alt="WinBar Logo"
+            class="brand-logo"
+            onerror="this.style.display='none'"
+          />
+          <span class="brand-bar" aria-hidden="true"></span>
         </div>
         <div>
           <h1>WinBar <span class="badge-ver" id="app-version">v0.3.0</span></h1>
@@ -31,6 +37,9 @@
           <span class="pulse-dot"></span>
           <span id="live-status">Live</span>
         </span>
+        <button class="glass-btn icon-btn" id="btn-help" title="Quick Guide &amp; Help (?)" aria-label="Open Quick Guide">
+          ?
+        </button>
         <button class="glass-btn icon-btn" id="btn-refresh" title="Refresh now" aria-label="Refresh">
           ↻
         </button>
@@ -47,9 +56,10 @@
           type="text"
           id="voice-input"
           class="voice-input"
-          placeholder='Speak or type: "kill port 3000", "focus mode on", "start pomodoro", "status"…'
+          placeholder='Press / to type or click 🎙️: "kill port 3000", "focus mode on", "start pomodoro", "status"…'
           autocomplete="off"
         />
+        <kbd class="kbd-hint" title="Press / to focus">/</kbd>
         <button class="glass-btn primary-btn sm" id="btn-voice-run">Run</button>
       </div>
       <div class="voice-feedback hidden" id="voice-feedback" role="status" aria-live="polite"></div>
@@ -369,6 +379,63 @@
       <span>127.0.0.1 local-only · Zero Electron bloat</span>
     </footer>
   </main>
+
+  <!-- Beginner-Friendly Quick Guide Modal -->
+  <div class="modal-backdrop hidden" id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="glass-modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="help-modal-title">👋 Welcome to WinBar — Quick Guide</h2>
+          <p class="meta-text">Plain-English guide to every tool in your dashboard</p>
+        </div>
+        <button class="glass-btn icon-btn" id="btn-help-close" aria-label="Close Quick Guide" title="Close (Esc)">✕</button>
+      </div>
+
+      <div class="safe-banner">
+        <strong>🛡️ Safe to explore — nothing here can break your PC.</strong>
+        WinBar runs 100% locally on your computer, automatically protects essential Windows system processes, and every toggle can be undone in one click.
+      </div>
+
+      <div class="guide-grid">
+        <div class="guide-item">
+          <strong>🧹 WSL2 RAM Reclaimer</strong>
+          <p>Frees up unused memory held by Linux or Docker background tools so your computer feels faster again.</p>
+        </div>
+        <div class="guide-item">
+          <strong>🔌 Port Killer</strong>
+          <p>Safely closes stuck coding apps hogging a local network slot — Windows system apps are locked and protected.</p>
+        </div>
+        <div class="guide-item">
+          <strong>☕ Caffeine (Keep Awake)</strong>
+          <p>Temporarily stops your screen from dimming or sleeping during movies, downloads, or reading.</p>
+        </div>
+        <div class="guide-item">
+          <strong>📸 Screenshot OCR</strong>
+          <p>Reads text directly off your screen (even inside pictures or videos) and copies it so you can paste it anywhere.</p>
+        </div>
+        <div class="guide-item">
+          <strong>📋 Clipboard History</strong>
+          <p>Remembers everything you copy so you can search, pin, or re-copy older snippets anytime.</p>
+        </div>
+        <div class="guide-item">
+          <strong>⚡ Focus &amp; Battery Mode</strong>
+          <p>Switches your PC between max speed (Focus) and power-saving (Battery) — click Restore to go right back.</p>
+        </div>
+      </div>
+
+      <div class="shortcuts-strip">
+        <span class="meta-text">Keyboard shortcuts:</span>
+        <span><kbd class="kbd-hint">/</kbd> Command bar</span>
+        <span><kbd class="kbd-hint">1</kbd>–<kbd class="kbd-hint">4</kbd> Switch tabs</span>
+        <span><kbd class="kbd-hint">Esc</kbd> Clear / Close</span>
+        <span><kbd class="kbd-hint">?</kbd> Toggle Guide</span>
+      </div>
+
+      <div class="modal-foot">
+        <button class="glass-btn primary-btn" id="btn-help-done">Got it, let's explore!</button>
+      </div>
+    </div>
+  </div>
 
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 

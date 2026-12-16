@@ -137,7 +137,7 @@ def execute_voice_command(transcript: str, managers: dict[str, Any]) -> dict[str
                 "result": None,
             }
         # Kill the first killable matching PID (or report why it couldn't be killed)
-        match = matches[0]
+        match = next((m for m in matches if m.get("killable")), matches[0])
         res = kill_process_by_pid(int(match["pid"]))
         return {
             "ok": bool(res.get("ok")),

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import os
+import tempfile
 import threading
 import time
 import urllib.error
@@ -175,7 +178,14 @@ class OllamaPlugin(WinBarPlugin):
                 raw = resp.read().decode("utf-8", errors="replace")
                 data = json.loads(raw)
                 return data if isinstance(data, dict) else None
-        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError):
+        except (
+            urllib.error.URLError,
+            http.client.HTTPException,
+            TimeoutError,
+            OSError,
+            json.JSONDecodeError,
+            ValueError,
+        ):
             return None
 
     def _query_ollama(self) -> dict[str, Any]:
@@ -291,11 +301,27 @@ class QuickNotesPlugin(WinBarPlugin):
         return []
 
     def _save_notes(self) -> None:
+        tmp_path: Path | None = None
         try:
             self.notes_file.parent.mkdir(parents=True, exist_ok=True)
-            self.notes_file.write_text(json.dumps(self._notes, indent=2), encoding="utf-8")
+            data = json.dumps(self._notes, indent=2)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=str(self.notes_file.parent),
+                prefix=".notes_",
+                suffix=".tmp",
+                delete=False,
+            ) as tf:
+                tf.write(data)
+                tmp_path = Path(tf.name)
+            os.replace(tmp_path, self.notes_file)
         except Exception:
-            pass
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def _state_locked(self) -> dict[str, Any]:
         done_count = sum(1 for n in self._notes if n.get("done"))

@@ -165,13 +165,21 @@ def reclaim_memory(shutdown_wsl: bool = False) -> dict[str, Any]:
                     actions.append("wsl --shutdown executed")
                     wsl_message = "WSL2 virtual machine shut down cleanly."
                 else:
-                    wsl_message = (res.stderr or res.stdout).decode("utf-8", errors="ignore").strip() or "wsl --shutdown returned non-zero."
+                    raw_err = res.stderr or res.stdout or b""
+                    if b"\x00" in raw_err:
+                        decoded = raw_err.decode("utf-16-le", errors="ignore")
+                    else:
+                        decoded = raw_err.decode("utf-8", errors="ignore")
+                    wsl_message = decoded.strip().lstrip("\ufeff") or "wsl --shutdown returned non-zero."
             except FileNotFoundError:
                 wsl_shutdown_ok = False
                 wsl_message = "wsl.exe not found on this machine."
             except subprocess.TimeoutExpired:
                 wsl_shutdown_ok = False
                 wsl_message = "wsl --shutdown timed out."
+            except OSError as exc:
+                wsl_shutdown_ok = False
+                wsl_message = f"Unable to execute wsl.exe: {exc}"
 
     gc_collected = gc.collect()
     actions.append(f"Python GC collected {gc_collected} objects")

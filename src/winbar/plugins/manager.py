@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import inspect
 import json
+import os
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any
@@ -49,12 +51,27 @@ class PluginManager:
         return {}
 
     def _save_config(self) -> None:
+        tmp_path: Path | None = None
         try:
             self.config_file.parent.mkdir(parents=True, exist_ok=True)
-            data = {"enabled": dict(self._enabled_map)}
-            self.config_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            data = json.dumps({"enabled": dict(self._enabled_map)}, indent=2)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=str(self.config_file.parent),
+                prefix=".plugins_",
+                suffix=".tmp",
+                delete=False,
+            ) as tf:
+                tf.write(data)
+                tmp_path = Path(tf.name)
+            os.replace(tmp_path, self.config_file)
         except Exception:
-            pass
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def register(self, plugin: WinBarPlugin) -> None:
         """Register a plugin instance and apply persisted enabled state."""

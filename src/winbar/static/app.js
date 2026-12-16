@@ -181,21 +181,23 @@
 
     list.innerHTML = ports
       .map((p) => {
-        const tagHtml = p.tag ? `<span class="port-tag">${p.tag}</span>` : "";
+        const portNum = Number(p.port) || 0;
+        const pidNum = Number(p.pid) || 0;
+        const tagHtml = p.tag ? `<span class="port-tag">${escapeHtml(p.tag)}</span>` : "";
         let btnHtml = "";
         if (p.is_self) {
           btnHtml = `<button class="glass-btn subtle-btn sm" disabled>WinBar</button>`;
         } else if (!p.killable) {
           btnHtml = `<button class="glass-btn subtle-btn sm" disabled>System</button>`;
         } else {
-          btnHtml = `<button class="glass-btn danger-btn sm" data-kill-pid="${p.pid}" data-port="${p.port}">Kill :${p.port}</button>`;
+          btnHtml = `<button class="glass-btn danger-btn sm" data-kill-pid="${pidNum}" data-port="${portNum}">Kill :${portNum}</button>`;
         }
         return `
           <div class="port-row ${p.is_dev_port ? "dev-port" : ""}">
             <div class="port-info">
-              <span class="port-num">:${p.port}</span>
+              <span class="port-num">:${portNum}</span>
               <span class="port-proc">${escapeHtml(p.process_name)}</span>
-              <span class="port-pid">PID ${p.pid}</span>
+              <span class="port-pid">PID ${pidNum}</span>
               ${tagHtml}
             </div>
             <div>${btnHtml}</div>
@@ -221,22 +223,24 @@
 
     list.innerHTML = entries
       .map((item) => {
+        const itemId = Number(item.id) || 0;
+        const charCount = Number(item.char_count) || 0;
         const pinLabel = item.pinned ? "★" : "☆";
         return `
           <div class="clip-row ${item.pinned ? "is-pinned" : ""}">
             <div class="clip-body">
               <div class="clip-text">${escapeHtml(item.preview || item.content)}</div>
               <div class="clip-meta">
-                <span>${item.char_count} chars</span>
+                <span>${charCount} chars</span>
                 <span>·</span>
                 <span>${formatRelativeTime(item.created_at)}</span>
                 ${item.pinned ? "<span>· Pinned</span>" : ""}
               </div>
             </div>
             <div class="clip-actions">
-              <button class="glass-btn sm pin-btn ${item.pinned ? "is-pinned" : ""}" data-clip-pin="${item.id}" title="${item.pinned ? "Unpin" : "Pin"}">${pinLabel}</button>
-              <button class="glass-btn primary-btn sm" data-clip-copy="${item.id}">Copy</button>
-              <button class="glass-btn subtle-btn sm" data-clip-del="${item.id}" title="Delete">✕</button>
+              <button class="glass-btn sm pin-btn ${item.pinned ? "is-pinned" : ""}" data-clip-pin="${itemId}" title="${item.pinned ? "Unpin" : "Pin"}">${pinLabel}</button>
+              <button class="glass-btn primary-btn sm" data-clip-copy="${itemId}">Copy</button>
+              <button class="glass-btn subtle-btn sm" data-clip-del="${itemId}" title="Delete">✕</button>
             </div>
           </div>
         `;
@@ -300,26 +304,30 @@
     return data;
   }
 
-  // Tab switching
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = btn.getAttribute("data-tab");
-      activeTab = target;
-      document.querySelectorAll(".tab-btn").forEach((b) => {
-        const isAct = b.getAttribute("data-tab") === target;
-        b.classList.toggle("is-active", isAct);
-        b.setAttribute("aria-selected", String(isAct));
-      });
-      ["overview", "clipboard", "tools", "plugins"].forEach((name) => {
-        $(`panel-${name}`).classList.toggle("hidden", name !== target);
-      });
-      if (target === "clipboard") {
-        fetchClipboard();
-      }
-      if (target === "plugins") {
-        fetchPlugins();
-      }
+  // Tab switching helper
+  const TAB_ORDER = ["overview", "clipboard", "tools", "plugins"];
+
+  function switchTab(target) {
+    if (!TAB_ORDER.includes(target)) return;
+    activeTab = target;
+    document.querySelectorAll(".tab-btn").forEach((b) => {
+      const isAct = b.getAttribute("data-tab") === target;
+      b.classList.toggle("is-active", isAct);
+      b.setAttribute("aria-selected", String(isAct));
     });
+    TAB_ORDER.forEach((name) => {
+      $(`panel-${name}`).classList.toggle("hidden", name !== target);
+    });
+    if (target === "clipboard") {
+      fetchClipboard();
+    }
+    if (target === "plugins") {
+      fetchPlugins();
+    }
+  }
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
   });
 
   // Header & Overview controls
@@ -403,7 +411,7 @@
     btn.disabled = true;
     btn.textContent = "Killing…";
     try {
-      const res = await apiRequest(`/api/ports/${pid}/kill`, "POST");
+      const res = await apiRequest(`/api/ports/${encodeURIComponent(pid)}/kill`, "POST");
       showToast(res.message || `Killed port :${port}`);
       fetchStatus();
     } catch (e) {
@@ -435,7 +443,7 @@
     if (copyBtn) {
       const id = copyBtn.getAttribute("data-clip-copy");
       try {
-        const res = await apiRequest(`/api/clipboard/${id}/copy`, "POST");
+        const res = await apiRequest(`/api/clipboard/${encodeURIComponent(id)}/copy`, "POST");
         showToast(res.message || "Copied to clipboard.");
         fetchClipboard();
       } catch (e) {
@@ -448,7 +456,7 @@
     if (pinBtn) {
       const id = pinBtn.getAttribute("data-clip-pin");
       try {
-        const res = await apiRequest(`/api/clipboard/${id}/pin`, "POST");
+        const res = await apiRequest(`/api/clipboard/${encodeURIComponent(id)}/pin`, "POST");
         showToast(res.message || "Updated pin.");
         fetchClipboard();
       } catch (e) {
@@ -461,7 +469,7 @@
     if (delBtn) {
       const id = delBtn.getAttribute("data-clip-del");
       try {
-        const res = await apiRequest(`/api/clipboard/${id}`, "DELETE");
+        const res = await apiRequest(`/api/clipboard/${encodeURIComponent(id)}`, "DELETE");
         showToast(res.message || "Deleted entry.");
         fetchClipboard();
         fetchStatus();
@@ -761,7 +769,7 @@
       const id = actBtn.getAttribute("data-plugin-id");
       const action = actBtn.getAttribute("data-plugin-action");
       try {
-        const res = await apiRequest(`/api/plugins/${id}/action`, "POST", { action, payload: {} });
+        const res = await apiRequest(`/api/plugins/${encodeURIComponent(id)}/action`, "POST", { action, payload: {} });
         showToast(res.message || "Action executed.");
         fetchPlugins();
       } catch (e) {
@@ -826,7 +834,7 @@
     const id = toggle.getAttribute("data-plugin-toggle");
     const enabled = toggle.checked;
     try {
-      const res = await apiRequest(`/api/plugins/${id}/toggle`, "POST", { enabled });
+      const res = await apiRequest(`/api/plugins/${encodeURIComponent(id)}/toggle`, "POST", { enabled });
       showToast(res.message || "Updated plugin.");
       fetchPlugins();
       fetchStatus();
@@ -910,6 +918,121 @@
     };
 
     recognition.start();
+  });
+
+  // --- Beginner-Friendly Quick Guide Modal ---
+  const GUIDE_STORAGE_KEY = "winbar_guide_seen_v1";
+
+  function openHelpModal() {
+    const modal = $("help-modal");
+    if (modal) modal.classList.remove("hidden");
+  }
+
+  function closeHelpModal() {
+    const modal = $("help-modal");
+    if (modal) modal.classList.add("hidden");
+    try {
+      localStorage.setItem(GUIDE_STORAGE_KEY, "1");
+    } catch (_err) {
+      // ignore storage restrictions
+    }
+  }
+
+  if ($("btn-help")) {
+    $("btn-help").addEventListener("click", () => {
+      const modal = $("help-modal");
+      if (modal && modal.classList.contains("hidden")) {
+        openHelpModal();
+      } else {
+        closeHelpModal();
+      }
+    });
+  }
+  if ($("btn-help-close")) $("btn-help-close").addEventListener("click", closeHelpModal);
+  if ($("btn-help-done")) $("btn-help-done").addEventListener("click", closeHelpModal);
+  if ($("help-modal")) {
+    $("help-modal").addEventListener("click", (event) => {
+      if (event.target === $("help-modal")) closeHelpModal();
+    });
+  }
+
+  try {
+    if (!localStorage.getItem(GUIDE_STORAGE_KEY)) {
+      openHelpModal();
+    }
+  } catch (_err) {
+    // ignore storage restrictions
+  }
+
+  // --- Power-User Keyboard Ergonomics ---
+  function isEditableTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+
+    const modal = $("help-modal");
+    const modalOpen = modal && !modal.classList.contains("hidden");
+
+    if (event.key === "Escape") {
+      if (modalOpen) {
+        closeHelpModal();
+        return;
+      }
+      const wslConfirm = $("wsl-confirm-bar");
+      if (wslConfirm && !wslConfirm.classList.contains("hidden")) {
+        wslConfirm.classList.add("hidden");
+        return;
+      }
+      const clipSearch = $("clip-search");
+      if (document.activeElement === clipSearch || (activeTab === "clipboard" && clipSearch && clipSearch.value)) {
+        if (clipSearch) {
+          clipSearch.value = "";
+          clipSearch.blur();
+          fetchClipboard();
+        }
+        return;
+      }
+      const voiceInput = $("voice-input");
+      if (document.activeElement === voiceInput) {
+        if (voiceInput.value) {
+          voiceInput.value = "";
+        } else {
+          voiceInput.blur();
+        }
+        $("voice-feedback").classList.add("hidden");
+      }
+      return;
+    }
+
+    if (modalOpen || isEditableTarget(document.activeElement)) return;
+
+    if (event.key === "/") {
+      event.preventDefault();
+      const voiceInput = $("voice-input");
+      if (voiceInput) {
+        voiceInput.focus();
+        voiceInput.select();
+      }
+      return;
+    }
+
+    if (event.key === "?") {
+      event.preventDefault();
+      openHelpModal();
+      return;
+    }
+
+    if (event.key >= "1" && event.key <= "4") {
+      const idx = Number(event.key) - 1;
+      if (TAB_ORDER[idx]) {
+        event.preventDefault();
+        switchTab(TAB_ORDER[idx]);
+      }
+    }
   });
 
   // Start live polling every 2 seconds

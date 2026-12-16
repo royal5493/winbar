@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.jpg" width="84" alt="WinBar Logo" />
+</p>
+
 ![WinBar Hero](assets/hero.jpg)
 
 # WinBar
@@ -86,6 +90,28 @@ Click the glowing **🎙️ Mic button** (Web Speech API) or type directly into 
 ---
 
 ## Quick Start (1-Command Install & Run)
+
+<details>
+<summary><strong>🐣 New to GitHub / Python? Simple 3-Step Beginner Guide</strong></summary>
+
+Never used GitHub or Python before? No problem — WinBar runs **100% locally on your own PC**, sends zero data to the internet, and nothing in it can break Windows.
+
+1. **Install Python (one-time setup):**
+   - Go to [python.org/downloads](https://www.python.org/downloads/) and click the big yellow **Download Python** button.
+   - Run the installer and make sure to check **"Add python.exe to PATH"** at the bottom before clicking **Install Now**.
+2. **Download WinBar:**
+   - At the top of this GitHub page, click the green **`<> Code`** button, then click **Download ZIP**.
+   - Right-click the downloaded `winbar-main.zip` file and choose **Extract All…** to unzip it into a normal folder (for example, on your Desktop).
+3. **Start WinBar:**
+   - Open the unzipped `winbar` folder, right-click inside an empty space, and choose **Open in Terminal** (or **Open PowerShell window here**).
+   - Type these two lines one at a time and press **Enter** after each:
+     ```powershell
+     pip install -e .
+     winbar
+     ```
+   - Your browser will automatically open the glowing **WinBar Liquid Glass Dashboard** with a built-in **Welcome Quick Guide** explaining every button in plain English!
+
+</details>
 
 ### Option A: Run with `uv` (Recommended)
 

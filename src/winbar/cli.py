@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import socket
 import threading
 import time
 import webbrowser
@@ -81,10 +82,37 @@ def print_status_summary() -> int:
     return 0
 
 
+def find_available_port(host: str, preferred_port: int, max_attempts: int = 20) -> int:
+    """Return `preferred_port` if bindable, else probe subsequent ports up to `max_attempts`."""
+    start = max(1024, min(int(preferred_port), 65535))
+    for offset in range(max(1, max_attempts)):
+        candidate = start + offset
+        if candidate > 65535:
+            break
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind((host, candidate))
+                return candidate
+            except OSError:
+                continue
+    # Final OS-assigned ephemeral port fallback
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((host, 0))
+        return int(sock.getsockname()[1])
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="winbar",
         description="WinBar — Ultra-Light Liquid Glass Windows Tray Super-Toolkit.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  winbar                   Launch system tray + Liquid Glass dashboard\n"
+            "  winbar --web-only        Launch dashboard only (no tray icon)\n"
+            "  winbar --status          Print a live one-shot telemetry summary & exit\n"
+            "  winbar --port 42000      Bind to a custom port (auto-falls back if busy)\n"
+        ),
     )
     parser.add_argument(
         "--version",
@@ -115,7 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--port",
         type=int,
         default=41920,
-        help="Port for the local dashboard server (default: 41920).",
+        help="Preferred port for the local dashboard server; auto-falls back if busy (default: 41920).",
     )
     return parser
 
@@ -127,7 +155,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.status:
         return print_status_summary()
 
-    url = f"http://{args.host}:{args.port}"
+    selected_port = find_available_port(args.host, args.port)
+    if selected_port != args.port:
+        print(f"Port {args.port} is already in use — automatically using port {selected_port}.")
+
+    url = f"http://{args.host}:{selected_port}"
     monitor = SystemMonitor()
     power_manager = PowerManager()
     clipboard_manager = ClipboardManager()
@@ -148,7 +180,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     config = uvicorn.Config(
         app,
         host=args.host,
-        port=args.port,
+        port=selected_port,
         log_level="warning",
     )
     server = uvicorn.Server(config)

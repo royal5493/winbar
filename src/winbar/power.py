@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -22,6 +23,7 @@ SCHEME_LINE_RE = re.compile(
     r"Power Scheme GUID:\s*([0-9a-fA-F-]{36})\s*\(([^)]+)\)\s*(\*)?",
     re.IGNORECASE,
 )
+GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
 @dataclass(slots=True)
@@ -36,7 +38,7 @@ class PowerManager:
 
     def __init__(self, state_file: Path | None = None) -> None:
         self.state_file = state_file or (Path.home() / ".winbar" / "power_state.json")
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._state: dict[str, Any] = self._load_state()
         self._watcher_stop = threading.Event()
         self._watcher_thread: threading.Thread | None = None
@@ -58,11 +60,27 @@ class PowerManager:
         return default_state
 
     def _save_state(self) -> None:
+        tmp_path: Path | None = None
         try:
             self.state_file.parent.mkdir(parents=True, exist_ok=True)
-            self.state_file.write_text(json.dumps(self._state, indent=2), encoding="utf-8")
+            data = json.dumps(self._state, indent=2)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=str(self.state_file.parent),
+                prefix=".power_state_",
+                suffix=".tmp",
+                delete=False,
+            ) as tf:
+                tf.write(data)
+                tmp_path = Path(tf.name)
+            os.replace(tmp_path, self.state_file)
         except Exception:
-            pass
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     @staticmethod
     def _run_powercfg(args: list[str], timeout: float = 4.0) -> subprocess.CompletedProcess[str] | None:
@@ -139,7 +157,10 @@ class PowerManager:
 
     def set_scheme(self, guid: str) -> bool:
         """Activate a Windows power scheme by GUID."""
-        res = self._run_powercfg(["/setactive", guid])
+        cleaned = (guid or "").strip()
+        if not GUID_RE.match(cleaned):
+            return False
+        res = self._run_powercfg(["/setactive", cleaned])
         return bool(res is not None and res.returncode == 0)
 
     @staticmethod
@@ -155,12 +176,17 @@ class PowerManager:
         active = self.get_active_scheme()
         schemes = self.list_schemes()
         plugged = self._read_power_plugged()
+        with self._lock:
+            mode = self._state.get("mode", "normal")
+            previous_guid = self._state.get("previous_guid")
+            auto_unplug = bool(self._state.get("auto_unplug", False))
+            auto_unplug_triggered = bool(self._state.get("auto_unplug_triggered", False))
         return {
             "supported": os.name == "nt" and active is not None,
-            "mode": self._state.get("mode", "normal"),
-            "previous_guid": self._state.get("previous_guid"),
-            "auto_unplug": bool(self._state.get("auto_unplug", False)),
-            "auto_unplug_triggered": bool(self._state.get("auto_unplug_triggered", False)),
+            "mode": mode,
+            "previous_guid": previous_guid,
+            "auto_unplug": auto_unplug,
+            "auto_unplug_triggered": auto_unplug_triggered,
             "power_plugged": plugged,
             "active_scheme": asdict(active) if active else None,
             "schemes": [asdict(s) for s in schemes],
@@ -168,9 +194,12 @@ class PowerManager:
 
     def get_auto_unplug_status(self) -> dict[str, Any]:
         """Return Auto-Unplug rule configuration and live AC status."""
+        with self._lock:
+            enabled = bool(self._state.get("auto_unplug", False))
+            triggered = bool(self._state.get("auto_unplug_triggered", False))
         return {
-            "enabled": bool(self._state.get("auto_unplug", False)),
-            "triggered": bool(self._state.get("auto_unplug_triggered", False)),
+            "enabled": enabled,
+            "triggered": triggered,
             "power_plugged": self._read_power_plugged(),
             "watcher_running": self._watcher_thread is not None and self._watcher_thread.is_alive(),
         }
@@ -264,59 +293,60 @@ class PowerManager:
         if mode not in {"focus", "battery", "balanced", "normal"}:
             return {"ok": False, "message": f"Unsupported power mode: {mode}", "status": self.get_status()}
 
-        active = self.get_active_scheme()
-        schemes = self.list_schemes()
-        if active is None:
+        with self._lock:
+            active = self.get_active_scheme()
+            schemes = self.list_schemes()
+            if active is None:
+                return {
+                    "ok": False,
+                    "message": "powercfg is unavailable on this platform.",
+                    "status": self.get_status(),
+                }
+
+            current_mode = self._state.get("mode", "normal")
+
+            # Toggle OFF if clicking the same active mode or explicitly requesting 'normal'
+            if mode == "normal" or mode == current_mode:
+                restore_guid = self._state.get("previous_guid") or self._resolve_target_guid("balanced", schemes)
+                ok = self.set_scheme(restore_guid) if restore_guid else False
+                self._state["mode"] = "normal"
+                self._state["previous_guid"] = None
+                self._save_state()
+                return {
+                    "ok": ok,
+                    "mode": "normal",
+                    "message": "Restored previous power scheme." if ok else "Could not restore previous power scheme.",
+                    "status": self.get_status(),
+                }
+
+            # Save previous scheme only when transitioning from normal
+            if current_mode == "normal":
+                self._state["previous_guid"] = active.guid
+
+            target_guid = self._resolve_target_guid(mode, schemes)
+            if not target_guid:
+                return {
+                    "ok": False,
+                    "message": f"No matching Windows power scheme found for '{mode}' mode.",
+                    "status": self.get_status(),
+                }
+
+            ok = self.set_scheme(target_guid)
+            if ok:
+                self._state["mode"] = mode
+                self._save_state()
+                new_active = self.get_active_scheme()
+                plan_name = new_active.name if new_active else target_guid
+                return {
+                    "ok": True,
+                    "mode": mode,
+                    "message": f"Switched to {mode.title()} Mode ({plan_name}).",
+                    "status": self.get_status(),
+                }
+
             return {
                 "ok": False,
-                "message": "powercfg is unavailable on this platform.",
+                "mode": current_mode,
+                "message": f"Failed to switch power scheme to {target_guid}.",
                 "status": self.get_status(),
             }
-
-        current_mode = self._state.get("mode", "normal")
-
-        # Toggle OFF if clicking the same active mode or explicitly requesting 'normal'
-        if mode == "normal" or mode == current_mode:
-            restore_guid = self._state.get("previous_guid") or self._resolve_target_guid("balanced", schemes)
-            ok = self.set_scheme(restore_guid) if restore_guid else False
-            self._state["mode"] = "normal"
-            self._state["previous_guid"] = None
-            self._save_state()
-            return {
-                "ok": ok,
-                "mode": "normal",
-                "message": "Restored previous power scheme." if ok else "Could not restore previous power scheme.",
-                "status": self.get_status(),
-            }
-
-        # Save previous scheme only when transitioning from normal
-        if current_mode == "normal":
-            self._state["previous_guid"] = active.guid
-
-        target_guid = self._resolve_target_guid(mode, schemes)
-        if not target_guid:
-            return {
-                "ok": False,
-                "message": f"No matching Windows power scheme found for '{mode}' mode.",
-                "status": self.get_status(),
-            }
-
-        ok = self.set_scheme(target_guid)
-        if ok:
-            self._state["mode"] = mode
-            self._save_state()
-            new_active = self.get_active_scheme()
-            plan_name = new_active.name if new_active else target_guid
-            return {
-                "ok": True,
-                "mode": mode,
-                "message": f"Switched to {mode.title()} Mode ({plan_name}).",
-                "status": self.get_status(),
-            }
-
-        return {
-            "ok": False,
-            "mode": current_mode,
-            "message": f"Failed to switch power scheme to {target_guid}.",
-            "status": self.get_status(),
-        }
